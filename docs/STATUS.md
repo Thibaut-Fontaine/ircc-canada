@@ -4,19 +4,17 @@ Last updated: 2026-12-30
 
 ## Current state
 
-**v1.1 — awaiting review.** Worktree `.worktrees/fix-login-flow`, branch
-`fix/login-flow` based on `main` `023fe5a`; implementation commit `4df2c45`
-(`fix: harden webview login flow and update flag icon`), followed by docs
-updates. Not merged to `main`, not pushed (no remote exists), no independent
-review yet. The v1.0 merge record below is unchanged.
+**v1.1 — merged on `main`.** Merged in commit `e1ecada` (squashed from
+`fix/login-flow`, implementation `4df2c45`, docs `650b7b2`). Independent review
+returned **PASS** (55 tests, 0 failures; minor doc wording fixed post-merge).
+Worktrees and branches cleaned up. Pushed to `origin`
+(`Thibaut-Fontaine/ircc-canada`) and published as GitHub release **v1.1**.
 
-**Deliverable APK (v1.1, worktree build):**
-`/home/thibaut/ircc-canada/.worktrees/fix-login-flow/app/build/outputs/apk/debug/app-debug.apk`
+**Deliverable APK (v1.1):** `/home/thibaut/ircc-canada/ircc-monitor-debug.apk`
 (2,563,149 bytes / ~2.44 MiB, debug-signed, SHA-256
 `d2d89f04094cfc9e305bdb96e224f56a0b097f615414251176cc26b24108962d`),
 versionCode 2 / versionName 1.1. Verified with `apksigner` (v2 scheme true) and
-`aapt2 dump badging`; not installed on a device/emulator and not copied to
-main.
+`aapt2 dump badging`; not installed on a device/emulator.
 
 v1.1 is a small hardening pass plus launcher icon update:
 
@@ -54,7 +52,7 @@ Merged on `main` in commit `0fddc7c`
 (`feat: monitor IEC status via stored IRCC session`), squashed from
 `fix/iec-review-findings` (`76b34b6`, including review fixes `7c6b15a`).
 Independent Wave 2 review and re-review both returned **PASS**. Worktrees and
-branches were cleaned up. Not pushed (no remote exists).
+branches were cleaned up. Pushed to `origin` after publication (v1.0 release).
 
 **v1.0 deliverable APK:** `/home/thibaut/ircc-canada/ircc-monitor-debug.apk`
 (2,562,457 bytes / ~2.44 MiB, debug-signed, SHA-256
@@ -78,7 +76,7 @@ detection/dedupe/history, notifications, and minimal three-area UI.
 | Wave 2 | Independent review in a separate worktree | Done (`PASS`; findings 1–3 fixed, 4–6 accepted residual) |
 | Wave 2 fixes | Fix review findings in `fix/iec-review-findings` | Done (`7c6b15a`), re-reviewed `PASS`, merged |
 | Merge | Squash merge to `main`, APK delivered, cleanup | Done (`0fddc7c`) |
-| v1.1 hardening | Login WebView post-login redirect hardening, config changes, Canadian flag icon, version 1.1 in `fix/login-flow` | Implemented (`4df2c45`), awaiting review |
+| v1.1 hardening | Login WebView post-login redirect hardening, config changes, Canadian flag icon, version 1.1 in `fix/login-flow` | Reviewed `PASS`, merged (`e1ecada`), released v1.1 |
 
 ## Implementation results
 
@@ -272,10 +270,9 @@ instrumentation tests were run.
 
 ## Next step
 
-Independent review of `fix/login-flow` (`4df2c45` + docs), then squash merge to
-`main` and delivery of the v1.1 debug APK. After merge, install on an Android
-device and verify first-time Connect from `/mycic/start`/`/mycic/home` reaches
-the dashboard and saves the session, rotation/keyboard/dark-mode changes do not
-reset sign-in, the Canadian flag launcher icon renders correctly under circle/
-squircle masks, and the existing keep-alive/expiry/notification behavior still
-works on-device. Any device issue becomes a new task with a red regression test.
+Install the v1.1 APK on an Android device and verify first-time Connect from
+`/mycic/start`/`/mycic/home` reaches the dashboard and saves the session,
+rotation/keyboard/dark-mode changes do not reset sign-in, the Canadian flag
+launcher icon renders correctly under circle/squircle masks, and the existing
+keep-alive/expiry/notification behavior still works on-device. Any device issue
+becomes a new task with a red regression test.
