@@ -2,7 +2,7 @@ package ca.thibaut.irccmonitor.core
 
 import java.security.MessageDigest
 
-/** Deterministic SHA-256 helpers used for content change detection and dedupe keys. */
+/** Deterministic SHA-256 helper used for normalized status change detection. */
 object Hashing {
 
     private const val HEX_DIGITS = "0123456789abcdef"
@@ -18,10 +18,4 @@ object Hashing {
         }
         return String(result)
     }
-
-    fun contentHash(entry: FeedEntry): String =
-        sha256Hex(entry.title + "\n" + entry.summary)
-
-    fun dedupeKey(entryKey: String, contentHash: String): String =
-        sha256Hex(entryKey + "\n" + contentHash)
 }

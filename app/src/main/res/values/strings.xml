@@ -2,28 +2,34 @@
 <resources>
     <string name="app_name">IRCC Monitor</string>
 
-    <string name="monitoring_switch">Monitor IRCC announcements</string>
+    <string name="monitoring_switch">Monitor my IEC status</string>
     <string name="monitoring_summary_off">Off</string>
-    <string name="monitoring_summary_on">On — checks the official IRCC Newsroom every 6 hours. The first check records a baseline without notifying.</string>
+    <string name="monitoring_summary_on">On — checks IRCC every 15 minutes and keeps the session active.</string>
     <string name="last_checked_format">Last checked: %1$s</string>
     <string name="last_check_failed">Last check failed. It will retry automatically.</string>
     <string name="notifications_blocked">Notifications are blocked in system settings.</string>
 
     <string name="account_heading">IRCC account</string>
-    <string name="account_status">Session: manual sign-in in your browser</string>
-    <string name="account_last_opened_never">Last opened: Never</string>
-    <string name="account_last_opened_format">Last opened: %1$s</string>
-    <string name="account_open_button">Open IRCC account</string>
-    <string name="account_note">IRCC requires two-factor authentication and closes inactive sessions. This app cannot sign in or automatically check your account. Your password never leaves your browser.</string>
+    <string name="account_status_not_connected">Not connected</string>
+    <string name="account_status_active">Connected — session active</string>
+    <string name="account_status_expired">Session expired — reconnect</string>
+    <string name="account_last_checked_never">Last checked: Never</string>
+    <string name="account_last_checked_format">Last checked: %1$s</string>
+    <string name="account_connect_button">Connect</string>
+    <string name="account_reconnect_button">Reconnect</string>
+    <string name="account_note">Sign in manually with GCKey or a Sign-In Partner and complete 2FA in the embedded browser. The app keeps the session and never stores your password.</string>
 
     <string name="history_heading">Notification history</string>
-    <string name="history_empty">No announcements yet. When monitoring is on, new relevant IRCC announcements will appear here.</string>
+    <string name="history_empty">No status changes yet.</string>
     <string name="history_detected_format">Detected %1$s</string>
 
-    <string name="toast_no_browser">No browser is available to open the link.</string>
+    <string name="login_title">IRCC sign-in</string>
+    <string name="login_close">Close</string>
+    <string name="login_cookies_missing">Session cookies not available — please open the dashboard and try again.</string>
+    <string name="login_save_failed">Could not save the session — please try again.</string>
 
-    <string name="notification_channel_name">IRCC announcements</string>
-    <string name="notification_channel_description">Relevant new IRCC announcements</string>
-    <string name="notification_new">New IRCC announcement</string>
-    <string name="notification_updated">Updated IRCC announcement</string>
+    <string name="notification_channel_name">IRCC IEC status</string>
+    <string name="notification_channel_description">Changes to your IEC profile status</string>
+    <string name="notification_title_invitation">IRCC IEC status: Invitation to apply</string>
+    <string name="notification_title_changed">IRCC IEC status changed</string>
 </resources>

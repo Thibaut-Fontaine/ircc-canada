@@ -4,22 +4,25 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import ca.thibaut.irccmonitor.core.ChangeDetector
-import ca.thibaut.irccmonitor.core.FeedEntry
-import ca.thibaut.irccmonitor.core.NotificationCandidate
+import ca.thibaut.irccmonitor.core.Hashing
+import ca.thibaut.irccmonitor.core.StatusChangeDetector
+import ca.thibaut.irccmonitor.core.StatusDecision
+import ca.thibaut.irccmonitor.core.StatusState
+import ca.thibaut.irccmonitor.core.TextNormalizer
 
-/** One user-visible notification history row. */
+/** One user-visible status-change notification history row. */
 data class HistoryItem(
-    val dedupeKey: String,
-    val title: String,
-    val url: String,
-    val publishedAt: Long,
+    val id: Long,
+    val previousHash: String?,
+    val newHash: String,
+    val statusText: String,
     val detectedAt: Long,
 )
 
 /**
- * Local SQLite storage (schema v1): seen entry hashes and notification history.
- * No credentials or browser data are ever stored here.
+ * Local SQLite storage (schema v2): minimal last IEC status state and
+ * notification history. No credentials, cookies or session snapshots are ever
+ * stored here.
  */
 class MonitorDatabase private constructor(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
@@ -29,76 +32,80 @@ class MonitorDatabase private constructor(context: Context) : SQLiteOpenHelper(
 ) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            "CREATE TABLE $TABLE_SEEN (" +
-                "$COLUMN_ENTRY_KEY TEXT PRIMARY KEY NOT NULL, " +
-                "$COLUMN_CONTENT_HASH TEXT NOT NULL, " +
-                "$COLUMN_LAST_SEEN_AT INTEGER NOT NULL)",
-        )
-        db.execSQL(
-            "CREATE TABLE $TABLE_HISTORY (" +
-                "$COLUMN_DEDUPE_KEY TEXT PRIMARY KEY NOT NULL, " +
-                "$COLUMN_ENTRY_KEY TEXT NOT NULL, " +
-                "$COLUMN_TITLE TEXT NOT NULL, " +
-                "$COLUMN_URL TEXT NOT NULL, " +
-                "$COLUMN_PUBLISHED_AT INTEGER NOT NULL, " +
-                "$COLUMN_DETECTED_AT INTEGER NOT NULL)",
-        )
-        db.execSQL(
-            "CREATE INDEX $INDEX_HISTORY_DETECTED_AT ON $TABLE_HISTORY ($COLUMN_DETECTED_AT DESC)",
-        )
+        createSchema(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1: no migrations exist yet. Rollback is clearing app data/uninstall.
+        if (oldVersion < 2) {
+            // Legacy v1 held public-news seen state and history; replace it.
+            db.execSQL("DROP INDEX IF EXISTS $INDEX_HISTORY_DETECTED_AT")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_SEEN")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_HISTORY")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_STATUS_STATE")
+            createSchema(db)
+        }
+    }
+
+    private fun createSchema(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS $TABLE_STATUS_STATE (" +
+                "$COLUMN_ID INTEGER PRIMARY KEY CHECK($COLUMN_ID = 1), " +
+                "$COLUMN_STATUS_TEXT TEXT NOT NULL, " +
+                "$COLUMN_STATUS_HASH TEXT NOT NULL, " +
+                "$COLUMN_UPDATED_AT INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS $TABLE_HISTORY (" +
+                "$COLUMN_ID INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "$COLUMN_PREVIOUS_HASH TEXT, " +
+                "$COLUMN_NEW_HASH TEXT NOT NULL, " +
+                "$COLUMN_STATUS_TEXT TEXT NOT NULL, " +
+                "$COLUMN_DETECTED_AT INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS $INDEX_HISTORY_DETECTED_AT " +
+                "ON $TABLE_HISTORY ($COLUMN_DETECTED_AT DESC)",
+        )
     }
 
     /**
-     * Runs change detection and persistence in one transaction.
-     * Returns only history rows that were actually inserted (CONFLICT_IGNORE guard),
-     * so retries cannot notify twice.
+     * Runs state read, change detection, history insert, and state upsert in a
+     * single transaction. Returns the inserted history row only for an actual
+     * change, so retries or concurrent workers cannot notify twice.
      */
-    fun applyDetection(
-        entries: List<FeedEntry>,
-        baselineDone: Boolean,
-        now: Long,
-    ): List<NotificationCandidate> {
+    fun applyStatus(rawStatusText: String, now: Long): HistoryItem? {
+        val statusText = TextNormalizer.normalize(rawStatusText).trim()
+        val statusHash = Hashing.sha256Hex(statusText)
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val seen = loadSeen(db)
-            val result = ChangeDetector.detect(entries, seen, baselineDone)
-
-            for (upsert in result.seenUpserts) {
-                val values = ContentValues().apply {
-                    put(COLUMN_ENTRY_KEY, upsert.entryKey)
-                    put(COLUMN_CONTENT_HASH, upsert.contentHash)
-                    put(COLUMN_LAST_SEEN_AT, now)
+            val previous = loadStatusState(db)
+            val decision = StatusChangeDetector.decide(previous, statusText, statusHash)
+            var inserted: HistoryItem? = null
+            when (decision) {
+                StatusDecision.Ignored -> Unit
+                is StatusDecision.Baseline -> {
+                    upsertState(db, decision.state, now)
                 }
-                db.insertWithOnConflict(TABLE_SEEN, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-            }
-
-            val inserted = ArrayList<NotificationCandidate>()
-            for (candidate in result.notifications) {
-                val values = ContentValues().apply {
-                    put(COLUMN_DEDUPE_KEY, candidate.dedupeKey)
-                    put(COLUMN_ENTRY_KEY, candidate.entryKey)
-                    put(COLUMN_TITLE, candidate.title)
-                    put(COLUMN_URL, candidate.url)
-                    put(COLUMN_PUBLISHED_AT, candidate.publishedAt)
-                    put(COLUMN_DETECTED_AT, now)
-                }
-                val rowId = db.insertWithOnConflict(
-                    TABLE_HISTORY,
-                    null,
-                    values,
-                    SQLiteDatabase.CONFLICT_IGNORE,
-                )
-                if (rowId != -1L) {
-                    inserted.add(candidate)
+                StatusDecision.Unchanged -> Unit
+                is StatusDecision.Changed -> {
+                    val values = ContentValues().apply {
+                        put(COLUMN_PREVIOUS_HASH, decision.previousHash)
+                        put(COLUMN_NEW_HASH, decision.newHash)
+                        put(COLUMN_STATUS_TEXT, decision.statusText)
+                        put(COLUMN_DETECTED_AT, now)
+                    }
+                    val rowId = db.insertOrThrow(TABLE_HISTORY, null, values)
+                    upsertState(db, StatusState(decision.statusText, decision.newHash), now)
+                    inserted = HistoryItem(
+                        id = rowId,
+                        previousHash = decision.previousHash,
+                        newHash = decision.newHash,
+                        statusText = decision.statusText,
+                        detectedAt = now,
+                    )
                 }
             }
-
             db.setTransactionSuccessful()
             return inserted
         } finally {
@@ -106,26 +113,61 @@ class MonitorDatabase private constructor(context: Context) : SQLiteOpenHelper(
         }
     }
 
+    fun loadStatusState(): StatusState? = loadStatusState(readableDatabase)
+
+    private fun loadStatusState(db: SQLiteDatabase): StatusState? {
+        db.rawQuery(
+            "SELECT $COLUMN_STATUS_TEXT, $COLUMN_STATUS_HASH FROM $TABLE_STATUS_STATE " +
+                "WHERE $COLUMN_ID = 1",
+            null,
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            return StatusState(
+                statusText = cursor.getString(0),
+                statusHash = cursor.getString(1),
+            )
+        }
+    }
+
+    private fun upsertState(db: SQLiteDatabase, state: StatusState, now: Long) {
+        val values = ContentValues().apply {
+            put(COLUMN_ID, 1)
+            put(COLUMN_STATUS_TEXT, state.statusText)
+            put(COLUMN_STATUS_HASH, state.statusHash)
+            put(COLUMN_UPDATED_AT, now)
+        }
+        db.insertWithOnConflict(
+            TABLE_STATUS_STATE,
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+    }
+
     fun loadHistory(): List<HistoryItem> {
         val items = ArrayList<HistoryItem>()
         readableDatabase.rawQuery(
-            "SELECT $COLUMN_DEDUPE_KEY, $COLUMN_TITLE, $COLUMN_URL, " +
-                "$COLUMN_PUBLISHED_AT, $COLUMN_DETECTED_AT " +
-                "FROM $TABLE_HISTORY ORDER BY $COLUMN_DETECTED_AT DESC, rowid DESC",
+            "SELECT $COLUMN_ID, $COLUMN_PREVIOUS_HASH, $COLUMN_NEW_HASH, " +
+                "$COLUMN_STATUS_TEXT, $COLUMN_DETECTED_AT " +
+                "FROM $TABLE_HISTORY ORDER BY $COLUMN_DETECTED_AT DESC, $COLUMN_ID DESC",
             null,
         ).use { cursor ->
-            val dedupeIndex = cursor.getColumnIndexOrThrow(COLUMN_DEDUPE_KEY)
-            val titleIndex = cursor.getColumnIndexOrThrow(COLUMN_TITLE)
-            val urlIndex = cursor.getColumnIndexOrThrow(COLUMN_URL)
-            val publishedIndex = cursor.getColumnIndexOrThrow(COLUMN_PUBLISHED_AT)
+            val idIndex = cursor.getColumnIndexOrThrow(COLUMN_ID)
+            val previousIndex = cursor.getColumnIndexOrThrow(COLUMN_PREVIOUS_HASH)
+            val newIndex = cursor.getColumnIndexOrThrow(COLUMN_NEW_HASH)
+            val statusIndex = cursor.getColumnIndexOrThrow(COLUMN_STATUS_TEXT)
             val detectedIndex = cursor.getColumnIndexOrThrow(COLUMN_DETECTED_AT)
             while (cursor.moveToNext()) {
                 items.add(
                     HistoryItem(
-                        dedupeKey = cursor.getString(dedupeIndex),
-                        title = cursor.getString(titleIndex),
-                        url = cursor.getString(urlIndex),
-                        publishedAt = cursor.getLong(publishedIndex),
+                        id = cursor.getLong(idIndex),
+                        previousHash = if (cursor.isNull(previousIndex)) {
+                            null
+                        } else {
+                            cursor.getString(previousIndex)
+                        },
+                        newHash = cursor.getString(newIndex),
+                        statusText = cursor.getString(statusIndex),
                         detectedAt = cursor.getLong(detectedIndex),
                     ),
                 )
@@ -134,34 +176,21 @@ class MonitorDatabase private constructor(context: Context) : SQLiteOpenHelper(
         return items
     }
 
-    private fun loadSeen(db: SQLiteDatabase): Map<String, String> {
-        val seen = HashMap<String, String>()
-        db.rawQuery(
-            "SELECT $COLUMN_ENTRY_KEY, $COLUMN_CONTENT_HASH FROM $TABLE_SEEN",
-            null,
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                seen[cursor.getString(0)] = cursor.getString(1)
-            }
-        }
-        return seen
-    }
-
     companion object {
         const val DATABASE_NAME = "ircc_monitor.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
 
-        const val TABLE_SEEN = "seen_entries"
+        const val TABLE_STATUS_STATE = "status_state"
         const val TABLE_HISTORY = "history"
         const val INDEX_HISTORY_DETECTED_AT = "idx_history_detected_at"
 
-        const val COLUMN_ENTRY_KEY = "entry_key"
-        const val COLUMN_CONTENT_HASH = "content_hash"
-        const val COLUMN_LAST_SEEN_AT = "last_seen_at"
-        const val COLUMN_DEDUPE_KEY = "dedupe_key"
-        const val COLUMN_TITLE = "title"
-        const val COLUMN_URL = "url"
-        const val COLUMN_PUBLISHED_AT = "published_at"
+        private const val TABLE_SEEN = "seen_entries"
+        const val COLUMN_ID = "id"
+        const val COLUMN_STATUS_TEXT = "status_text"
+        const val COLUMN_STATUS_HASH = "status_hash"
+        const val COLUMN_UPDATED_AT = "updated_at"
+        const val COLUMN_PREVIOUS_HASH = "previous_hash"
+        const val COLUMN_NEW_HASH = "new_hash"
         const val COLUMN_DETECTED_AT = "detected_at"
 
         @Volatile

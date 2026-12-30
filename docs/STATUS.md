@@ -4,119 +4,199 @@ Last updated: 2026-12-30
 
 ## Current state
 
-Wave 1 implemented in worktree branch `feat/android-monitor` (worktree
-`/home/thibaut/ircc-canada-wt-impl`) in commit `8a2db71`
-(`feat: add IRCC announcement monitor`), on top of `main` `1c0310c`. Not
-merged, not pushed; awaiting Wave 2 independent review.
+Wave 2 review fixes are in worktree branch `fix/iec-review-findings` (worktree
+`/home/thibaut/ircc-canada/.worktrees/fix-iec-review`), based on
+`feat/iec-api-monitor` commit `c6621ff` (implementation `12d027e`, docs
+`c6621ff`), with fix commit `7c6b15a`
+(`fix: harden IEC status review findings`). Not merged, not pushed; awaiting
+re-review and merge.
 
-Implemented: native Kotlin Android app (package `ca.thibaut.irccmonitor`,
-minSdk 26, compile/targetSdk 36, JDK 17) with WorkManager feed monitoring,
-pure-Kotlin Atom parser/normalizer/relevance filter/change detector, SQLite
-seen state + history, Android notifications, manual browser hand-off, minimal
-platform Activity UI, README, and 45 JUnit 4 unit tests.
+This replaces the superseded public-news scaffold with the **IRCC IEC profile
+status** monitor: embedded WebView manual GCKey / Sign-In Partner sign-in plus
+2FA, encrypted app-private session storage, periodic authenticated GET of the
+fixed server-rendered dashboard, fixed HTML status parser, change
+detection/dedupe/history, notifications, and minimal three-area UI.
 
 ## Planned waves
 
 | Wave | Scope | State |
 |---|---|---|
 | Wave 0 | Bootstrap: rules, `.gitignore`, feasibility note, status doc | Done |
-| Wave 1 | Implementation in worktree branch `feat/android-monitor` | Done in worktree (`8a2db71`), not merged |
-| Wave 2 | Independent review in a separate worktree | Next |
-| Merge | Squash merge to `main`, cleanup branch/worktree | Planned |
+| Wave 1 (old) | Initial public-news scaffold | Superseded |
+| Wave 1 (IEC) | Replace scaffold with IEC status monitor in `feat/iec-api-monitor` | Done in worktree (`12d027e`, docs `c6621ff`), not merged |
+| Wave 2 | Independent review in a separate worktree | Done (findings 1–3 fixed; 4–6 accepted residual) |
+| Wave 2 fixes | Fix review findings in `fix/iec-review-findings` | Done in worktree (`7c6b15a`), not merged |
+| Merge | Squash merge to `main`, cleanup branch/worktree | Next |
 
-## Wave 1 implementation results
+## Implementation results
 
-- Feed monitoring: HTTPS-only `HttpURLConnection` fetch of the official IRCC
-  Newsroom Atom feed (15 s/20 s timeouts, HTTP 2xx only, final HTTPS URL
-  enforced, 2 MiB cap, UTF-8); DOM parser rejecting `<!DOCTYPE` and disabling
-  external entities; HTML/entity text normalization; calibrated relevance
-  filter; content-hash change detection with first-run baseline (no
-  notifications) and no re-notify on unchanged content or timestamp-only
-  changes.
-- Scheduling: `NewsMonitorWorker` (WorkManager `Worker`), unique periodic work
-  `ircc-news-monitor`, 6 h interval, 1 h flex, `CONNECTED` constraint,
-  exponential 30 s backoff, `ExistingPeriodicWorkPolicy.UPDATE`. Monitoring
-  defaults OFF; ON schedules and requests `POST_NOTIFICATIONS` on Android 13+;
-  OFF cancels. Failures set `last_check_failed` and return `Result.retry()`.
-- Storage: SQLite `ircc_monitor.db` v1 (`seen_entries`, `history`,
-  `idx_history_detected_at`); history insert uses `CONFLICT_IGNORE` as the
-  final dedupe guard inside the worker transaction, and only actually inserted
-  rows notify. SharedPreferences `monitor_prefs` (`monitoring_enabled`,
-  `baseline_done`, `last_success_at`, `last_check_failed`,
-  `last_account_opened_at`).
-- Notifications: platform `Notification.Builder`; channel
-  `ircc_announcements` ("IRCC announcements"); auto-cancel, event category,
-  BigText summary capped at 800 chars; HTTPS-only article intent with
-  MainActivity fallback; history stored even when notifications are blocked.
-- UI: single platform `MainActivity` (no AppCompat/Material/Compose) with
-  monitoring switch/summary, honest manual "IRCC account" browser hand-off and
-  last-opened timestamp, and notification history ListView with empty state.
-- Security/scope: no IRCC credentials/passwords, cookies, login automation,
-  dashboard scraping, or 2FA/CAPTCHA bypass; no logs of feed bodies/errors; no
-  analytics/external server/ads. App manifest declares only `INTERNET` and
-  `POST_NOTIFICATIONS`, with `allowBackup=false` and
-  `usesCleartextTraffic=false`. Merged manifest also carries WorkManager's
-  normal permissions (`WAKE_LOCK`, `ACCESS_NETWORK_STATE`,
-  `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`) and AndroidX's internal
-  signature permission `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
+- **Verified source:** `GET https://onlineservices-servicesenligne.cic.gc.ca/mycic/dashboard`
+  is server-rendered HTML (`200`, `text/html;charset=ISO-8859-1`, ~34,376
+  bytes); no separate JSON/XHR API serves the EIC section. `/mycic/sessionAlive`
+  (observed 405, unreferenced by page scripts) is ignored; the 15-minute
+  authenticated dashboard GET is the keep-alive.
+- **Connect/session:** `IrccLoginActivity` (`exported=false`, no URL bar, no JS
+  interface, no SSL bypass, HTTPS/about:blank only, file/content access off,
+  mixed content `NEVER_ALLOW`) opens the official French account start page.
+  On reaching the dashboard host/path, it flushes and reads `CookieManager`,
+  saves the cookie header encrypted with Android Keystore AES-256-GCM
+  (`SessionVault`, prefs `ircc_session`, Base64 `NO_WRAP` iv(12)+ciphertext,
+  fixed alias `ircc_session_key`, no plaintext fallback, decrypt failure clears
+  snapshot) plus the exact WebView User-Agent, marks session `ACTIVE`, and
+  schedules/requests immediate checks when monitoring is ON. Blank cookies
+  show a toast and stay on the page. Stored cookies are restored before loading
+  the start page.
+- **Worker/network:** unique periodic work `ircc-account-monitor` every 15 min
+  (flex 5 min, `CONNECTED`, exponential backoff 30 s, `UPDATE`); unique one-time
+  work `ircc-account-check-now` (`KEEP`, `CONNECTED`). OFF cancels both. Worker
+  returns success without network if monitoring OFF or session not `ACTIVE`.
+  Fixed dashboard GET uses stored `Cookie` + WebView `User-Agent`, fixed
+  `Accept` / `Accept-Language` / `Cache-Control: no-cache`, redirects disabled,
+  15 s/20 s timeouts, HTTPS only, 2 MiB cap, charset from `Content-Type`.
+- **Outcomes:** success masks HTML comments, `<script>` and `<style>` regions
+  with spaces (offset-preserving) before scanning, then parses fixed heading
+  `Votre état du profil d'EIC` (curly/straight apostrophe, NBSP/entities,
+  English fallback) followed by the next `panel-body`, merges `Set-Cookie`
+  rotation (`CookieJar`, add/replace/delete `Max-Age=0`), persists encrypted
+  snapshot, applies raw `Set-Cookie` to `CookieManager`, records
+  `last_success_at`. Expired = 401, 3xx login/SSO/GCKey/Canada.ca redirect, or
+  200 login page without EIC block; login HTML requires a password input or
+  password-named field, session-expired wording, or an explicit GCKey/CléGC
+  login form/title marker (bare GCKey or “Mot de passe” mentions do not count)
+  -> session `EXPIRED`, clear snapshot/WebView cookies, no retry. Transient =
+  5xx, 429, I/O/timeout, other non-200, or 200 non-login page without EIC block
+  -> `last_check_failed`, `Result.retry()`.
+- **Detection/notifications:** pure `StatusChangeDetector` (baseline no
+  notification, same normalized SHA-256 hash unchanged, changed with
+  previous/new hash and `isInvitation`); `EicStatusParser.isInvitation` rejects
+  candidate wording before invitation phrases. SQLite transaction covers state
+  read + history insert + state upsert; only actual changes return a row.
+  Notification channel `ircc_iec_status` (HIGH), stable ID `1001`, title
+  invitation/changed, capped status text, timestamp `detectedAt`, opens
+  `MainActivity`; Android 13+ permission checked; history stored if blocked.
+- **UI:** monitoring switch/summary (15-minute message, last checked, failure,
+  notifications blocked), IRCC account state (`Not connected` / `Connected —
+  session active` / `Session expired — reconnect`, last checked, Connect /
+  Reconnect, manual sign-in note), notification history newest first with
+  `No status changes yet.` empty state. Old browser hand-off and clickable
+  news history removed. `MainActivity` registers a dynamic non-exported
+  receiver in `onStart` and unregisters in `onStop`
+  (`RECEIVER_NOT_EXPORTED` on API 33+), refreshing UI and history when
+  `AccountCheckWorker` sends a package-scoped `ACTION_STATE_CHANGED` broadcast
+  (no payload, no manifest receiver) at the end of every check path.
+- **Security/scope:** only `androidx.work:work-runtime:2.10.5` + Kotlin stdlib
+  runtime; JUnit 4.13.2 tests. Manifest declares `INTERNET` and
+  `POST_NOTIFICATIONS`, `allowBackup=false`, `usesCleartextTraffic=false`;
+  `IrccLoginActivity` `exported=false`, only `MainActivity` launcher
+  `exported=true`; merged manifest also carries WorkManager's normal
+  permissions and AndroidX's internal signature permission. No logs of URLs,
+  cookies, HTML, tokens, credentials, or raw errors. No external-browser
+  cookies, password storage, or 2FA/CAPTCHA bypass. Legacy news classes,
+  tests, strings, resources, and schema removed.
 
 ### TDD and checks
 
-- Red: `./gradlew testDebugUnitTest --no-daemon --max-workers=1` before
-  production classes existed -> `:app:compileDebugUnitTestKotlin FAILED` with
-  238 unresolved-reference errors across the 5 core test files
-  (`AtomFeedParser`, `FeedEntry`, `FeedParseException`, `TextNormalizer`,
-  `RelevanceFilter`, `Hashing`, `ChangeDetector`).
-- Green: implemented core; first run had 3 failing assertions (2 test-data
-  typos and entity-decoded angle brackets `< >` being treated as a tag), fixed;
-  42 tests passed. Added `FeedFetcherAndUrlsTest`; final suite: 45 tests,
-  0 failures, 0 errors.
-- Full check: `./gradlew testDebugUnitTest assembleDebug --no-daemon --max-workers=1`
-  -> `BUILD SUCCESSFUL` in 46 s, no compiler warnings; 45 tests pass.
-- APK: `app/build/outputs/apk/debug/app-debug.apk` (2,611,634 bytes / ~2.5
-  MiB), debug-signed; `apksigner verify --verbose` -> `Verifies` (v2 scheme
-  true). `aapt2 dump badging`: package `ca.thibaut.irccmonitor`, versionCode 1,
-  versionName 1.0, minSdk 26, targetSdk 36, launcher `MainActivity`.
-- Real-feed smoke (read-only JVM harness, not a committed test): fetched feed
-  parsed 50 entries; relevance matched 5; baseline emitted 0 notifications;
-  repeat emitted 0; a synthetic new relevant entry emitted 1.
+- **Wave 1 red:** `./gradlew testDebugUnitTest --no-daemon --max-workers=1`
+  after writing the new pure-core tests and before production types existed ->
+  `:app:compileDebugUnitTestKotlin FAILED`, 105 unresolved-reference errors
+  across `CookieJarTest.kt`, `DashboardClassifierTest.kt`,
+  `EicStatusParserTest.kt`, and `StatusChangeDetectorTest.kt`.
+- **Wave 1 green:** implemented core/Android replacements; first run had 1
+  failing test assertion (a `CookieJarTest` expected string omitted the second
+  added cookie); fixed the test expectation. Suite: **48 tests, 0 failures, 0
+  errors** across 7 test classes.
+- **Wave 2 fixes red:** added regression tests for login classification and
+  parser masking first; `./gradlew testDebugUnitTest --no-daemon --max-workers=1`
+  -> `BUILD FAILED in 1m 12s`, **53 tests completed, 5 failed**:
+  `DashboardClassifierTest` (`detectsLoginHtmlButNotDashboardHtml`,
+  `dashboardWithoutEicBlockAndGckeyPasswordFooterIsNotLoginHtml`,
+  `detectsSessionExpiredWording`) and `EicStatusParserTest`
+  (`ignoresCommentContainingSectionCloseBeforePanelBody`,
+  `ignoresScriptContainingDivCloseInsidePanelBody`).
+- **Wave 2 fixes green:** after classifier/parser changes ->
+  `BUILD SUCCESSFUL in 41s`, 53 tests, 0 failures, 0 errors.
+- **Full check:** `./gradlew testDebugUnitTest assembleDebug --no-daemon --max-workers=1`
+  -> `BUILD SUCCESSFUL in 1m 17s`; **53 tests, 0 failures, 0 errors** across 7
+  test classes (`CookieJarTest` 8, `DashboardClassifierTest` 10,
+  `EicStatusParserTest` 12, `HashingTest` 2, `IrccUrlsTest` 3,
+  `StatusChangeDetectorTest` 8, `TextNormalizerTest` 10).
+- **APK:** `app/build/outputs/apk/debug/app-debug.apk` (2,562,457 bytes),
+  debug-signed. `apksigner verify --verbose` -> `Verifies` (v2 scheme true).
+  `aapt2 dump badging`: package `ca.thibaut.irccmonitor`, versionCode 1,
+  versionName 1.0, targetSdk 36, launcher `MainActivity`; app-declared
+  permissions remain `INTERNET` + `POST_NOTIFICATIONS` (plus WorkManager's
+  merged permissions). No manifest or build-config changes in this fix pass.
 
-### Schema v1 and rollback
+### Schema v2, migration and rollback
 
-`ircc_monitor.db` version 1: `seen_entries(entry_key PK, content_hash,
-last_seen_at)`, `history(dedupe_key PK, entry_key, title, url, published_at,
-detected_at)`, index on `history(detected_at DESC)`; timestamps are epoch ms.
-No migrations exist at v1. Rollback: clear app data or uninstall (removes DB
-and prefs; recreated on next launch).
+`ircc_monitor.db` version **2**:
+
+```sql
+CREATE TABLE status_state (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  status_text TEXT NOT NULL,
+  status_hash TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  previous_hash TEXT,
+  new_hash TEXT NOT NULL,
+  status_text TEXT NOT NULL,
+  detected_at INTEGER NOT NULL
+);
+CREATE INDEX idx_history_detected_at ON history (detected_at DESC);
+```
+
+Timestamps are epoch ms. **Migration v1 → v2:** `onUpgrade` for `oldVersion < 2`
+drops old index `idx_history_detected_at`, legacy `seen_entries`, legacy
+`history` (and `status_state` if present), then creates the v2 schema; legacy
+feed data is intentionally discarded. **Rollback:** no downgrade; clear app
+data or uninstall (removes DB/prefs; Keystore key removed on uninstall).
+Unreadable cookie snapshots are cleared and require Reconnect. Preferences:
+`monitor_prefs` (`monitoring_enabled`, `session_state`, `last_success_at`,
+`last_check_failed`) and `ircc_session` (`cookie_blob` encrypted,
+`user_agent`).
 
 ## Resource note
 
-Gradle wrapper is Gradle 8.14.3 (generated from the cached distribution); the
-system Gradle 4.4.1 was not used. Builds ran one at a time with the wrapper and
-constrained settings (`-Xmx1024m`, no daemon, 1 worker, no parallel, no cache,
-in-process Kotlin). The owner explicitly authorized the build run despite
-earlier memory pressure; at build time available RAM was ~5 GiB and no other
-Gradle/Java compile was running. No lint, emulator/device install, or
+Builds used only the Gradle wrapper (8.14.3) one at a time with
+`--no-daemon --max-workers=1` and the existing constrained settings
+(`-Xmx1024m`, no parallel, no cache, in-process Kotlin). Available RAM ranged
+roughly 1.5–2.6 GiB during Wave 1 runs and 1.1–1.9 GiB during Wave 2 fix runs
+(red, green, full check); no other Gradle/Java compile was started and no
+heavy job was parallelised. No lint, emulator/device install, or
 instrumentation tests were run.
 
 ## Decisions
 
 - Working mode: Full (2026-12-30), main agent orchestrator only.
-- Background monitoring covers the official IRCC Newsroom Atom feed only.
-- No IRCC login automation, credential storage, dashboard scraping, cookie
-  reading, or 2FA/CAPTCHA bypass. Account access is a manual browser hand-off
-  to the official secure-account page.
+- The target is the fixed server-rendered dashboard document for the
+  “Votre état du profil d’EIC” section; scope correction recorded in
+  `AGENTS.md`. No runtime endpoint discovery or generic scraping.
+- Authentication is always manual in the app-owned WebView; the app stores
+  only the encrypted session cookie snapshot and User-Agent in app-private
+  storage.
 
-## Risks
+## Risks / limitations
 
-- New IRCC messages/letters/documents and status changes are not detected
-  automatically (manual check via browser hand-off).
-- Feed format, filter matching or change detection could drift; unit tests on
-  `AtomFeedParser`, `RelevanceFilter` and dedupe detector are critical.
-- Build/test runs may be blocked by memory pressure on the shared workstation.
+- IRCC 2FA and session expiry controls remain authoritative; absolute expiry or
+  server invalidation requires manual Reconnect. The 15-minute GET is only
+  normal keep-alive activity.
+- Dashboard HTML structure or login redirect/HTML behavior could drift; parser
+  returns null and checks retry as transient until updated. Login HTML
+  detection now requires login-specific structure (password input/field,
+  session-expired wording, or explicit GCKey/CléGC form/title marker), avoiding
+  false expiry from footer/menu mentions, but it remains heuristic.
+- Residual accepted minor review findings, intentionally not fixed in this
+  pass: #4 CookieManager background callbacks, #5 unused `isInvitation` on
+  `StatusDecision.Changed`, #6 main-thread commit/rotation.
+- Android framework paths (Keystore AES-GCM, WebView login/cookie flow,
+  WorkManager scheduling, package-scoped broadcast UI refresh/receiver
+  registration, SQLite migration, notification posting) cannot be exercised by
+  JVM unit tests and still need device/emulator verification.
 
 ## Next step
 
-Wave 2: independent review in a separate worktree (full diff file by file,
-scope, TDD/build re-run, security, schema, docs), then squash merge to `main`
-and cleanup of branch/worktree.
+Wave 2 re-review of branch `fix/iec-review-findings` (fix commit `7c6b15a`),
+then squash merge to `main` and cleanup of branch/worktree.

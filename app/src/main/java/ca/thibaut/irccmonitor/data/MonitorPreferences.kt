@@ -2,6 +2,14 @@ package ca.thibaut.irccmonitor.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.Locale
+
+/** Honest IRCC session states surfaced by the UI. */
+enum class SessionState {
+    NOT_CONNECTED,
+    ACTIVE,
+    EXPIRED,
+}
 
 /** Local, non-sensitive monitor state stored in SharedPreferences. */
 class MonitorPreferences(context: Context) {
@@ -15,10 +23,17 @@ class MonitorPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_MONITORING_ENABLED, value).apply()
         }
 
-    var isBaselineDone: Boolean
-        get() = prefs.getBoolean(KEY_BASELINE_DONE, false)
+    var sessionState: SessionState
+        get() {
+            val raw = prefs.getString(KEY_SESSION_STATE, null) ?: return SessionState.NOT_CONNECTED
+            return try {
+                SessionState.valueOf(raw.uppercase(Locale.ROOT))
+            } catch (_: IllegalArgumentException) {
+                SessionState.NOT_CONNECTED
+            }
+        }
         set(value) {
-            prefs.edit().putBoolean(KEY_BASELINE_DONE, value).apply()
+            prefs.edit().putString(KEY_SESSION_STATE, value.name).apply()
         }
 
     val lastSuccessAt: Long
@@ -27,13 +42,11 @@ class MonitorPreferences(context: Context) {
     val lastCheckFailed: Boolean
         get() = prefs.getBoolean(KEY_LAST_CHECK_FAILED, false)
 
-    val lastAccountOpenedAt: Long
-        get() = prefs.getLong(KEY_LAST_ACCOUNT_OPENED_AT, 0L)
-
     fun recordSuccess(timestamp: Long) {
         prefs.edit()
             .putLong(KEY_LAST_SUCCESS_AT, timestamp)
             .putBoolean(KEY_LAST_CHECK_FAILED, false)
+            .putString(KEY_SESSION_STATE, SessionState.ACTIVE.name)
             .apply()
     }
 
@@ -43,18 +56,18 @@ class MonitorPreferences(context: Context) {
             .apply()
     }
 
-    fun recordAccountOpened(timestamp: Long) {
+    fun recordSessionExpired() {
         prefs.edit()
-            .putLong(KEY_LAST_ACCOUNT_OPENED_AT, timestamp)
+            .putString(KEY_SESSION_STATE, SessionState.EXPIRED.name)
+            .putBoolean(KEY_LAST_CHECK_FAILED, false)
             .apply()
     }
 
     companion object {
         const val PREFS_NAME = "monitor_prefs"
         const val KEY_MONITORING_ENABLED = "monitoring_enabled"
-        const val KEY_BASELINE_DONE = "baseline_done"
+        const val KEY_SESSION_STATE = "session_state"
         const val KEY_LAST_SUCCESS_AT = "last_success_at"
         const val KEY_LAST_CHECK_FAILED = "last_check_failed"
-        const val KEY_LAST_ACCOUNT_OPENED_AT = "last_account_opened_at"
     }
 }

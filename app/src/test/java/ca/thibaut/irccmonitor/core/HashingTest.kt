@@ -26,34 +26,4 @@ class HashingTest {
         assertEquals(64, first.length)
         assertNotEquals(first, Hashing.sha256Hex("IRCC — cafe"))
     }
-
-    @Test
-    fun contentHashIsSha256OfTitleNewlineSummary() {
-        val entry = FeedEntry(
-            entryKey = "https://www.canada.ca/a",
-            title = "Changes to Express Entry",
-            url = "https://www.canada.ca/a",
-            summary = "Details here",
-            publishedAt = 123L,
-        )
-        assertEquals(
-            Hashing.sha256Hex("Changes to Express Entry\nDetails here"),
-            Hashing.contentHash(entry),
-        )
-    }
-
-    @Test
-    fun contentHashExcludesTimestamp() {
-        val first = FeedEntry("k", "Title", "https://www.canada.ca/a", "Summary", 100L)
-        val second = FeedEntry("k", "Title", "https://www.canada.ca/a", "Summary", 999L)
-        assertEquals(Hashing.contentHash(first), Hashing.contentHash(second))
-    }
-
-    @Test
-    fun dedupeKeyIsSha256OfEntryKeyNewlineContentHash() {
-        val key = "https://www.canada.ca/a"
-        val hash = Hashing.sha256Hex("Title\nSummary")
-        assertEquals(Hashing.sha256Hex(key + "\n" + hash), Hashing.dedupeKey(key, hash))
-        assertEquals(Hashing.dedupeKey(key, hash), Hashing.dedupeKey(key, hash))
-    }
 }

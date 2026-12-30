@@ -1,90 +1,194 @@
 # IRCC Monitor
 
-A deliberately small native Android app (Kotlin) that watches the official IRCC
-Newsroom Atom feed for relevant announcements and provides a manual browser
-hand-off to the IRCC secure account. It does not automate the account.
+A deliberately small native Android app (Kotlin) that monitors the
+**“Votre état du profil d'EIC”** (IEC profile status) section of the
+authenticated IRCC secure account and notifies when that status changes —
+especially when it becomes an invitation to apply.
+
+Sign-in is always manual: the app opens an embedded WebView on the official
+IRCC account page, the user signs in with GCKey or a Sign-In Partner and
+completes 2FA, and the app then keeps the authenticated session in
+app-private encrypted storage. It never sees or stores the password and never
+bypasses 2FA, CAPTCHA, or any security control.
 
 ## What is automatic vs manual
 
-**Automatic (only when the monitoring switch is ON):**
+**Manual (Connect / Reconnect):**
 
-- WorkManager runs a unique periodic check (`ircc-news-monitor`) every 6 hours
-  (1 hour flex, `CONNECTED` network constraint, exponential backoff 30 s).
-- The first successful check records a **baseline** of all current feed entries
-  without notifying. Later checks notify only new or changed entries that pass
-  the relevance filter.
-- Change detection is content-based on normalized title + summary (SHA-256), so
-  an unchanged article whose `updated` timestamp changes does not notify. A
-  changed title/summary produces an "Updated IRCC announcement" notification.
-- Seen state and notification history are stored locally; history rows are
-  deduplicated by a deterministic `dedupe_key` (`CONFLICT_IGNORE` final guard).
-- A relevant item shows an Android notification on channel
-  `ircc_announcements` (if notifications are permitted) and is added to
-  Notification history. Tapping opens the article only for `https` URLs.
+- “Connect” (or “Reconnect”) opens `IrccLoginActivity`, an embedded WebView on
+  the official French account start page:
+  <https://www.canada.ca/fr/immigration-refugies-citoyennete/services/demande/compte.html>
+- The user signs in manually with GCKey or a Sign-In Partner and completes 2FA.
+  There is no JavaScript interface, autofill capture, password storage,
+  custom SSL handling, or login automation.
+- When the WebView reaches the dashboard (`onlineservices-servicesenligne.cic.gc.ca`,
+  path starting `/mycic/dashboard`), the app flushes the WebView cookie jar,
+  reads the dashboard cookie header, encrypts and saves it with an Android
+  Keystore AES-256-GCM key, saves the exact WebView User-Agent, marks the
+  session `ACTIVE`, and closes. If cookies are blank, it stays on the page and
+  shows a short toast instead of falsely reporting connected.
+- Closing or going back cancels the sign-in without changing an existing
+  session. Stored encrypted cookies are restored into the WebView cookie jar
+  before loading the start page so an active session can be reused.
 
-**Manual:**
+**Automatic (only when monitoring is ON and the session is `ACTIVE`):**
 
-- "Open IRCC account" opens the official IRCC secure account page
-  <https://www.canada.ca/en/immigration-refugees-citizenship/services/application/account.html>
-  in the user's browser and records a local "last opened" timestamp. The user
-  signs in manually with GCKey or a Sign-In Partner, including two-factor
-  authentication. The app cannot see the browser session.
+- WorkManager runs a unique periodic check (`ircc-account-monitor`) every
+  **15 minutes** with a 5-minute flex window, `CONNECTED` network constraint,
+  exponential backoff starting at 30 s, and `ExistingPeriodicWorkPolicy.UPDATE`.
+- An immediate unique one-time check (`ircc-account-check-now`,
+  `ExistingWorkPolicy.KEEP`, same network constraint) is requested when the app
+  opens/resumes with monitoring ON and an active session, after sign-in, and
+  when monitoring is turned ON with an active session.
+- Turning monitoring OFF cancels both unique works. The worker returns success
+  without any network call if monitoring is OFF or the session is not `ACTIVE`.
+- Each check makes one authenticated request:
 
-### Limitation
+  ```http
+  GET https://onlineservices-servicesenligne.cic.gc.ca/mycic/dashboard
+  Cookie: <stored cookie header>
+  User-Agent: <stored WebView User-Agent>
+  Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+  Accept-Language: fr-CA,fr;q=0.9,en;q=0.8
+  Cache-Control: no-cache
+  ```
 
-New IRCC messages, letters, documents and work-permit/IEC status changes in the
-authenticated IRCC account are **not** detected automatically. Only public
-Newsroom announcements are monitored. The app never claims automatic account
-monitoring.
+  with `HttpURLConnection`, redirects disabled, 15 s connect / 20 s read
+  timeouts, HTTPS only, and a 2 MiB response cap. The body is decoded with the
+  charset from `Content-Type` (this endpoint returns `text/html;charset=ISO-8859-1`).
+- This periodic authenticated dashboard GET is also the keep-alive: it emulates
+  normal website activity. `/mycic/sessionAlive` is intentionally **not** called
+  (it returned HTTP 405 and no page script referenced it).
+- **Success:** HTTP 200 containing the verified EIC status block. Any
+  `Set-Cookie` response headers are merged into the stored cookie header
+  (add/replace/delete on `Max-Age=0`), the encrypted snapshot is saved, the raw
+  `Set-Cookie` values are applied to the app WebView's `CookieManager` and
+  flushed, `last_success_at` is recorded, the failed flag is cleared, and the
+  session stays `ACTIVE`.
+- **Expired:** HTTP 401, a 3xx `Location` pointing to a login/SSO/GCKey/Canada.ca
+  page, or a 200 login page without the EIC status block. Login HTML requires
+  login-specific structure: a password input or password-named field, a
+  session-expired wording, or an explicit GCKey/CléGC login form or title
+  marker. Bare mentions of GCKey or “Mot de passe” in menus or footers do not
+  mark a page as login. The app marks the session `EXPIRED`, clears the
+  encrypted snapshot and the app WebView's cookies, and does not retry; the UI
+  shows **Reconnect**.
+- **Transient:** 5xx, 429, I/O error/timeout, other non-200/non-auth status, or
+  a 200 non-login response without the EIC status block (a 200 login page is
+  expired, above). The session state is kept, `last_check_failed` is set, and
+  the worker returns `Result.retry()`.
+- **Change detection:** the normalized status text is SHA-256 hashed. The first
+  successful check stores a baseline with no notification. The same hash is
+  unchanged. A different hash inserts one history row and sends one
+  notification. State read, history insert, and state upsert happen in one
+  SQLite transaction, and the notification uses a stable ID (`1001`), so
+  retries/concurrent runs cannot duplicate an entry; history retains all
+  changes.
+- An invitation-to-apply change uses the title
+  “IRCC IEC status: Invitation to apply”; other changes use
+  “IRCC IEC status changed”. Notifications are on the high-importance channel
+  `ircc_iec_status` (capped at 800 characters, auto-cancel, event category,
+  timestamp `detectedAt`, opens `MainActivity`). On Android 13+ notifications
+  are only posted if `POST_NOTIFICATIONS` is granted; history is stored even
+  when notifications are blocked.
+
+## Verified fixed endpoint and HTML reality
+
+The target section is **server-rendered HTML**, not a separate JSON/XHR API:
+
+- Endpoint: `GET https://onlineservices-servicesenligne.cic.gc.ca/mycic/dashboard`
+- Observed authenticated response: HTTP 200, `Content-Type: text/html;charset=ISO-8859-1`,
+  about 34,376 bytes. No separate JSON/XHR response contains the status phrase;
+  re-fetching the dashboard document is the only way to read it.
+- Other observed XHRs were unrelated (`sitemenu` and `/mycic/sessionAlive`,
+  which returned 405 and is not referenced by page scripts).
+
+Per the owner-approved scope correction recorded in `AGENTS.md`, the app calls
+this fixed endpoint and parses only the known fixed HTML structure:
+
+1. find the `<h2>` heading `Votre état du profil d'EIC` (straight/curly
+   apostrophe, NBSP/whitespace and HTML entities tolerated; English fallback
+   `Your IEC profile status`);
+2. take the next `<div ... class="... panel-body ...">...</div>` after that
+   heading within the same panel section;
+3. normalize the inner HTML to plain text (existing `TextNormalizer`) and return
+   the trimmed non-blank text.
+
+HTML comments, `<script>` and `<style>` regions are masked with spaces while
+preserving offsets before scanning, so comment/script contents cannot change
+section/div depth or leak into the parsed status text.
+
+There is no runtime endpoint discovery, generic scraping, or DOM zone guessing.
+`EicStatusParser.isInvitation` rejects candidate wording first, so
+“Vous êtes un candidat. Vous recevrez un message si vous êtes invité à
+présenter une demande.” is **not** treated as an invitation; actual wording
+such as “invitation à présenter une demande” / “invité à présenter une
+demande” / “invited to apply” / “invitation to apply” is.
+
+## Minimal UI
+
+Only three areas exist in `MainActivity`:
+
+1. **Monitoring**: `Monitor my IEC status` switch, summary `Off` or
+   `On — checks IRCC every 15 minutes and keeps the session active.`, plus last
+   checked, retry failure, and notifications-blocked lines when on.
+2. **IRCC account**: honest session state (`Not connected`, `Connected — session
+   active`, `Session expired — reconnect`), last checked timestamp, `Connect` /
+   `Reconnect` button, and a short note that sign-in + 2FA are manual in the
+   embedded browser and the app never stores the password.
+3. **Notification history**: `No status changes yet.` empty state and newest
+   first rows showing the status text and `Detected <date/time>`; no click
+   action.
+
+`MainActivity` refreshes the visible state and history when a background check
+finishes, using a package-scoped app-local broadcast from `AccountCheckWorker`
+and a dynamic, non-exported receiver registered only between `onStart` and
+`onStop`.
+
+`IrccLoginActivity` has a simple top bar (`IRCC sign-in`, `Close`) and a
+`WebView` with no URL bar. It is `exported="false"`; only `MainActivity` is the
+launcher (`exported="true"`).
 
 ## Privacy and security
 
-- The app never stores or transmits IRCC passwords, never reads browser
-  cookies/sessions, never automates GCKey/Sign-In Partner login, never scrapes
-  the authenticated dashboard, and never bypasses 2FA or CAPTCHA.
-- The app manifest declares only `INTERNET` and `POST_NOTIFICATIONS`;
-  `usesCleartextTraffic="false"`, `allowBackup="false"`. `POST_NOTIFICATIONS` is
-  requested only when the user turns monitoring on (Android 13+).
-- The public feed is fetched over HTTPS only (`HttpURLConnection`, 15 s connect
-  / 20 s read timeouts, HTTP 2xx only, HTTPS final URL enforced, 2 MiB response
-  cap, UTF-8). Feed XML parsing rejects `<!DOCTYPE` and disables external
-  entities; response bodies and raw errors are not logged.
-- No analytics, telemetry, ads, external server or paid service is used. All
-  state is local: SharedPreferences `monitor_prefs` (non-sensitive flags and
-  timestamps) and SQLite `ircc_monitor.db` (no credentials, cookies or PII).
-- WorkManager (the only direct runtime dependency besides Kotlin stdlib)
-  contributes normal permissions in the merged manifest: `WAKE_LOCK`,
-  `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`
-  (scheduler/worker machinery; this app does not run a foreground service),
-  plus AndroidX's internal signature-level
-  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No dangerous permissions are
-  requested.
-
-## Feed source
-
-Official IRCC Newsroom Atom feed (HTTPS):
-
-```text
-https://api.io.canada.ca/io-server/gc/news/en/v2?dept=departmentofcitizenshipandimmigration&sort=publishedDate&orderBy=desc&publishedDate%3E=2021-07-23&pick=50&format=atom&atomtitle=Immigration,%20Refugees%20and%20Citizenship%20Canada
-```
-
-Relevant topics include International Experience Canada / Working Holiday /
-Young Professionals / PGWP / LMIA, work permits, temporary and economic
-immigration, Express Entry, employer compliance and immigration policy/rules.
-Generic eligibility or application wording counts only with an immigration
-context term.
+- No password, credential, or 2FA/CAPTCHA bypass; no JavaScript interface, no
+  autofill capture, no reading of external-browser cookies/sessions.
+- Session cookie header is stored only in app-private SharedPreferences
+  `ircc_session` as AES-256-GCM ciphertext (`Base64.NO_WRAP` of 12-byte IV +
+  ciphertext) using a fixed Android Keystore key alias (`ircc_session_key`).
+  There is no plaintext fallback; newlines are rejected; decryption failure
+  clears the snapshot and returns null. The WebView User-Agent is stored
+  separately as non-secret metadata.
+- Session cookies are sent only to the fixed IRCC dashboard host over HTTPS in
+  the worker, or inside the app-owned WebView during sign-in. No logs of URLs,
+  cookies, HTML, tokens, credentials, or raw errors exist.
+- `allowBackup="false"`, `usesCleartextTraffic="false"`. The manifest declares
+  only `INTERNET` and `POST_NOTIFICATIONS`; WorkManager contributes its normal
+  merged permissions (`WAKE_LOCK`, `ACCESS_NETWORK_STATE`,
+  `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`) and AndroidX's internal
+  signature permission `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
+- WebView: JavaScript and DOM storage enabled for the official login flow;
+  cookies and third-party cookies accepted for Sign-In Partner redirects; file
+  and content access disabled; mixed content `NEVER_ALLOW`; form-data saving
+  disabled; non-`https` schemes (and anything except `about:blank`) blocked;
+  no custom SSL error handling.
+- No analytics, telemetry, ads, external server, paid service, or extra
+  dependency. Only `androidx.work:work-runtime:2.10.5` and Kotlin stdlib are
+  runtime dependencies; tests use JUnit 4.13.2.
 
 ## Project structure
 
 ```text
 app/src/main/java/ca/thibaut/irccmonitor/
-  core/       Pure Kotlin: TextNormalizer, AtomFeedParser, RelevanceFilter,
-              ChangeDetector, Hashing, FeedFetcher, Urls
-  data/       MonitorPreferences, MonitorDatabase (SQLiteOpenHelper)
-  work/       MonitorScheduler, NewsMonitorWorker (WorkManager Worker)
-  notify/     NotificationHelper (platform Notification.Builder)
-  ui/         MainActivity, HistoryAdapter (platform Activity + XML)
-  IrccMonitorApp.kt (Application: channel creation, ensure schedule)
+  core/    Pure Kotlin: TextNormalizer, Hashing, EicStatusParser,
+           DashboardClassifier, CookieJar, StatusChangeDetector, IrccUrls,
+           IrccDashboardClient (fixed dashboard GET/classification inputs)
+  data/    SessionVault (Keystore AES-GCM cookie snapshot), MonitorPreferences,
+           MonitorDatabase (SQLiteOpenHelper schema v2)
+  work/    MonitorScheduler, AccountCheckWorker (WorkManager Worker)
+  notify/  NotificationHelper (platform Notification.Builder)
+  ui/      MainActivity, IrccLoginActivity, HistoryAdapter
+  IrccMonitorApp.kt (Application: channel creation, schedule ensure)
 app/src/main/res/  layouts, strings, colors, dimens, styles, icons
 app/src/test/java/ca/thibaut/irccmonitor/core/  JUnit 4 pure-JVM tests
 docs/STATUS.md, docs/FEASIBILITY.md
@@ -108,25 +212,26 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. It is
 debug-signed with the local Android debug keystore and is **not** for
-production distribution. The final deliverable APK (`ircc-monitor-debug.apk`)
-is an untracked artifact, not committed.
+production distribution. The final deliverable APK is an untracked artifact,
+not committed. No lint, emulator/device install, or instrumentation tests are
+configured or run.
 
-## Local storage schema v1 and rollback
+## Local storage schema v2, migration and rollback
 
-Database: `ircc_monitor.db`, version 1.
+Database: `ircc_monitor.db`, version **2**.
 
 ```sql
-CREATE TABLE seen_entries (
-  entry_key TEXT PRIMARY KEY NOT NULL,
-  content_hash TEXT NOT NULL,
-  last_seen_at INTEGER NOT NULL
+CREATE TABLE status_state (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  status_text TEXT NOT NULL,
+  status_hash TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 CREATE TABLE history (
-  dedupe_key TEXT PRIMARY KEY NOT NULL,
-  entry_key TEXT NOT NULL,
-  title TEXT NOT NULL,
-  url TEXT NOT NULL,
-  published_at INTEGER NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  previous_hash TEXT,
+  new_hash TEXT NOT NULL,
+  status_text TEXT NOT NULL,
   detected_at INTEGER NOT NULL
 );
 CREATE INDEX idx_history_detected_at ON history (detected_at DESC);
@@ -134,10 +239,38 @@ CREATE INDEX idx_history_detected_at ON history (detected_at DESC);
 
 Timestamps are epoch milliseconds (UTC instants); history is shown newest
 detected first. `monitor_prefs` keys: `monitoring_enabled` (default false),
-`baseline_done` (false), `last_success_at` (0), `last_check_failed` (false),
-`last_account_opened_at` (0).
+`session_state` (`NOT_CONNECTED` default, `ACTIVE`, `EXPIRED`),
+`last_success_at` (0), `last_check_failed` (false). `ircc_session` keys:
+`cookie_blob` (encrypted cookie snapshot, no plaintext) and `user_agent`
+(non-secret).
 
-**Rollback / reset (schema v1):** no migrations exist at version 1. Clear app
-data (Settings → Apps → IRCC Monitor → Storage → Clear storage) or uninstall
-the app to remove the database and preferences; they are recreated on the next
-launch. Existing seen rows are kept when entries roll out of the feed window.
+**Migration v1 → v2:** schema v1 was the superseded public-news scaffold
+(`seen_entries` plus the old `history`). `MonitorDatabase.onUpgrade` for
+`oldVersion < 2` drops the old `idx_history_detected_at` index and the legacy
+`seen_entries` / `history` tables (and `status_state` if present), then creates
+the v2 schema above. Legacy feed seen/history data is intentionally discarded.
+
+**Rollback:** there is no downgrade path to schema v1. Clear app data
+(Settings → Apps → IRCC Monitor → Storage → Clear storage) or uninstall the
+app to remove the database, preferences, and (on uninstall) the Keystore key;
+they are recreated on the next launch. An unreadable/undecryptable cookie
+snapshot is cleared on load and returns null, requiring a fresh Reconnect.
+
+## Known limitations
+
+- IRCC's 2FA and server-side session controls remain authoritative. Making the
+  authenticated dashboard GET every 15 minutes only acts as normal keep-alive
+  activity; absolute session expiry, server-side invalidation, or additional
+  verification will still require the user to **Reconnect** manually.
+- Sign-in and 2FA are always manual; the app never claims automatic login.
+- The parser targets the verified fixed dashboard HTML. If IRCC changes the EIC
+  heading or `panel-body` structure, parsing returns null and the check is
+  treated as transient (retry, no false notification or false change) until the
+  parser is updated. Login redirect/HTML detection is also heuristic by nature.
+- The Keystore encryption, WebView login/cookie flow, WorkManager scheduling,
+  UI refresh broadcast, SQLite migration, and notification posting are Android
+  framework code paths that JVM unit tests cannot exercise; they still require
+  verification on a real device/emulator (not run as part of this task).
+- Periodic WorkManager execution is approximate (15-minute interval with
+  5-minute flex, subject to OS scheduling/Doze).
+- The debug APK is for local testing, not production distribution.

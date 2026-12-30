@@ -51,4 +51,30 @@ class TextNormalizerTest {
     fun preservesUnknownEntities() {
         assertEquals("AT&T &bogus;", TextNormalizer.normalize("AT&amp;T &bogus;"))
     }
+
+    @Test
+    fun decodesFrenchAccentEntities() {
+        assertEquals(
+            "Présenté à côté d’une œuvre",
+            TextNormalizer.normalize("Pr&eacute;sent&eacute; &agrave; c&ocirc;t&eacute; d&rsquo;une &oelig;uvre"),
+        )
+        assertEquals(
+            "être déjà où ça",
+            TextNormalizer.normalize("&ecirc;tre d&eacute;j&agrave; o&ugrave; &ccedil;a"),
+        )
+        assertEquals(
+            "Noël naïve garçon",
+            TextNormalizer.normalize("No&euml;l na&iuml;ve gar&ccedil;on"),
+        )
+    }
+
+    @Test
+    fun decodesNamedNbspAndDoubleEscapedNbsp() {
+        assertEquals(
+            "Votre état du profil d'EIC",
+            TextNormalizer.normalize("Votre&nbsp;état du profil d&apos;EIC"),
+        )
+        assertEquals("one two", TextNormalizer.normalize("one&nbsp;two"))
+        assertEquals("one two", TextNormalizer.normalize("one&amp;nbsp;two"))
+    }
 }

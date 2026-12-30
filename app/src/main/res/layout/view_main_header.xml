@@ -65,27 +65,28 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/spacing_small"
-            android:text="@string/account_status"
+            android:text="@string/account_status_not_connected"
             android:textColor="@color/text_primary"
-            android:textSize="@dimen/text_body" />
+            android:textSize="@dimen/text_body"
+            android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/text_account_last_opened"
+            android:id="@+id/text_account_last_checked"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/spacing_tiny"
-            android:text="@string/account_last_opened_never"
+            android:text="@string/account_last_checked_never"
             android:textColor="@color/text_secondary"
             android:textSize="@dimen/text_small" />
 
         <Button
-            android:id="@+id/button_open_account"
+            android:id="@+id/button_connect_account"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/spacing_medium"
             android:background="@drawable/bg_button"
             android:minHeight="@dimen/touch_target_min"
-            android:text="@string/account_open_button"
+            android:text="@string/account_connect_button"
             android:textAllCaps="false"
             android:textColor="@color/on_primary"
             android:textSize="@dimen/text_body" />
