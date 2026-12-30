@@ -3,6 +3,7 @@ package ca.thibaut.irccmonitor.ui
 import android.app.Activity
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -29,6 +30,7 @@ class IrccLoginActivity : Activity() {
     private lateinit var vault: SessionVault
     private lateinit var preferences: MonitorPreferences
     private var finalizing = false
+    private var redirectedToDashboard = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +52,9 @@ class IrccLoginActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (url != null && IrccUrls.isDashboardUrl(url)) {
                     finalizeSession()
+                } else if (!redirectedToDashboard && IrccUrls.isPostLoginLandingUrl(url)) {
+                    redirectedToDashboard = true
+                    view?.loadUrl(IrccUrls.DASHBOARD_URL)
                 }
             }
         }
@@ -65,7 +70,9 @@ class IrccLoginActivity : Activity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             @Suppress("DEPRECATION")
             saveFormData = false
+            setSupportMultipleWindows(false)
         }
+        webView.webChromeClient = WebChromeClient()
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)

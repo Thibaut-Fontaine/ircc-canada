@@ -12,6 +12,15 @@ object IrccUrls {
     const val ACCOUNT_START_URL =
         "https://www.canada.ca/fr/immigration-refugies-citoyennete/services/demande/compte.html"
 
+    private val POST_LOGIN_LANDING_PATHS = setOf(
+        "/mycic",
+        "/mycic/",
+        "/mycic/start",
+        "/mycic/start/",
+        "/mycic/home",
+        "/mycic/home/",
+    )
+
     fun isDashboardUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val uri = parse(url) ?: return false
@@ -19,6 +28,15 @@ object IrccUrls {
         if (!uri.host.equals(DASHBOARD_HOST, ignoreCase = true)) return false
         val path = uri.path ?: return false
         return path.startsWith(DASHBOARD_PATH_PREFIX)
+    }
+
+    fun isPostLoginLandingUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = parse(url) ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        if (!uri.host.equals(DASHBOARD_HOST, ignoreCase = true)) return false
+        val path = uri.path ?: return false
+        return path in POST_LOGIN_LANDING_PATHS
     }
 
     fun isAllowedWebViewUrl(url: String?): Boolean {

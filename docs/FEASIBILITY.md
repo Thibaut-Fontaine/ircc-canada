@@ -66,6 +66,12 @@ Discovery was performed from the owner's real authenticated browser session on
   redirects to `https://ircc.canada.ca/` when accessed unauthenticated (curl
   observation on 2026-12-30); an authenticated browser session reaches the
   dashboard page.
+- After sign-in, IRCC may land on an authenticated MyCIC landing page such as
+  `/mycic/start`, `/mycic/home`, or the `/mycic` root instead of
+  `/mycic/dashboard`. v1.1 detects those fixed landing pages on the same HTTPS
+  host and loads the verified `/mycic/dashboard` URL once; it does not redirect
+  from login, terms, GCKey/SAML, error, expired, logout, or exit pages. The
+  verified endpoint and parser below are unchanged.
 - GCKey is reached through `clegc-gckey.gc.ca` and SAML/SSO redirects.
 - IRCC requires GCKey two-factor authentication each time and closes inactive
   sessions after a number of minutes:

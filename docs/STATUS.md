@@ -4,13 +4,59 @@ Last updated: 2026-12-30
 
 ## Current state
 
+**v1.1 — awaiting review.** Worktree `.worktrees/fix-login-flow`, branch
+`fix/login-flow` based on `main` `023fe5a`; implementation commit `4df2c45`
+(`fix: harden webview login flow and update flag icon`), followed by docs
+updates. Not merged to `main`, not pushed (no remote exists), no independent
+review yet. The v1.0 merge record below is unchanged.
+
+**Deliverable APK (v1.1, worktree build):**
+`/home/thibaut/ircc-canada/.worktrees/fix-login-flow/app/build/outputs/apk/debug/app-debug.apk`
+(2,563,149 bytes / ~2.44 MiB, debug-signed, SHA-256
+`d2d89f04094cfc9e305bdb96e224f56a0b097f615414251176cc26b24108962d`),
+versionCode 2 / versionName 1.1. Verified with `apksigner` (v2 scheme true) and
+`aapt2 dump badging`; not installed on a device/emulator and not copied to
+main.
+
+v1.1 is a small hardening pass plus launcher icon update:
+
+- **URL rules (`IrccUrls.isPostLoginLandingUrl`):** pure Kotlin helper matching
+  only HTTPS on exact host `onlineservices-servicesenligne.cic.gc.ca` with path
+  `/mycic`, `/mycic/`, `/mycic/start`, `/mycic/start/`, `/mycic/home`, or
+  `/mycic/home/`. Returns false for `/mycic/dashboard...` (handled separately),
+  terms/GCKey/SAML/login/signin/error/expired/logout/exit paths, prefix
+  look-alikes, other hosts, http, null, and blank.
+- **Login WebView hardening (`IrccLoginActivity`):** disables multiple
+  windows/pop-ups (`setSupportMultipleWindows(false)`), sets a default
+  `WebChromeClient()`, and adds a one-shot `redirectedToDashboard` guard so
+  `onPageFinished` on a post-login landing page loads the fixed
+  `/mycic/dashboard` URL once. Dashboard detection/`finalizeSession()` and all
+  existing security/session behavior are unchanged: HTTPS/about:blank only,
+  JavaScript/DOM storage/cookies, third-party cookies for Sign-In Partner,
+  file/content access off, mixed content never, `saveFormData=false`, no SSL
+  bypass, no JS interface, no autofill/password storage, no logs.
+- **Configuration changes:** `IrccLoginActivity` in the manifest declares
+  `configChanges` for `orientation`, `screenSize`, `screenLayout`,
+  `smallestScreenSize`, `keyboardHidden`, `keyboard`, and `uiMode` so rotation,
+  keyboard, and dark-mode changes do not recreate the WebView and reset
+  sign-in. Still `exported=false`; no new permissions or components.
+- **Launcher icon:** adaptive vector Canadian flag replacing the bell
+  foreground — red side bars, white centre, red maple leaf on a white
+  background, centered inside the adaptive-icon safe zone (108x108 foreground).
+  `flag_red` `#FF0000` and `flag_white` `#FFFFFF` tokens added; adaptive
+  `mipmap-anydpi-v26/ic_launcher.xml` / `ic_launcher_round.xml` unchanged. No
+  raster assets; white notification icon `ic_stat_ircc.xml` untouched.
+- **Version:** `versionCode = 2`, `versionName = "1.1"`.
+
+### Previously merged (v1.0)
+
 Merged on `main` in commit `0fddc7c`
 (`feat: monitor IEC status via stored IRCC session`), squashed from
 `fix/iec-review-findings` (`76b34b6`, including review fixes `7c6b15a`).
 Independent Wave 2 review and re-review both returned **PASS**. Worktrees and
 branches were cleaned up. Not pushed (no remote exists).
 
-**Deliverable APK:** `/home/thibaut/ircc-canada/ircc-monitor-debug.apk`
+**v1.0 deliverable APK:** `/home/thibaut/ircc-canada/ircc-monitor-debug.apk`
 (2,562,457 bytes / ~2.44 MiB, debug-signed, SHA-256
 `5d403793fde781d9e7b452b0ee365209b9129ff30195758467cd228526e41da9`).
 Verified with `apksigner` (v2 scheme true) and `aapt2 dump badging`; not
@@ -32,6 +78,7 @@ detection/dedupe/history, notifications, and minimal three-area UI.
 | Wave 2 | Independent review in a separate worktree | Done (`PASS`; findings 1–3 fixed, 4–6 accepted residual) |
 | Wave 2 fixes | Fix review findings in `fix/iec-review-findings` | Done (`7c6b15a`), re-reviewed `PASS`, merged |
 | Merge | Squash merge to `main`, APK delivered, cleanup | Done (`0fddc7c`) |
+| v1.1 hardening | Login WebView post-login redirect hardening, config changes, Canadian flag icon, version 1.1 in `fix/login-flow` | Implemented (`4df2c45`), awaiting review |
 
 ## Implementation results
 
@@ -101,6 +148,28 @@ detection/dedupe/history, notifications, and minimal three-area UI.
 
 ### TDD and checks
 
+- **v1.1 red:** added `IrccUrlsTest` cases for `isPostLoginLandingUrl` first;
+  `./gradlew testDebugUnitTest --tests ca.thibaut.irccmonitor.core.IrccUrlsTest --no-daemon --max-workers=1`
+  -> `BUILD FAILED in 1m 12s`, `:app:compileDebugUnitTestKotlin FAILED`,
+  27 unresolved-reference errors for `isPostLoginLandingUrl` (expected red).
+- **v1.1 green / full check:** after implementing the URL helper, Activity
+  hardening, manifest `configChanges`, flag icon, and version bump ->
+  `./gradlew testDebugUnitTest assembleDebug --no-daemon --max-workers=1`
+  -> `BUILD SUCCESSFUL in 1m 26s`; **55 tests, 0 failures, 0 errors** across
+  7 test classes (`CookieJarTest` 8, `DashboardClassifierTest` 10,
+  `EicStatusParserTest` 12, `HashingTest` 2, `IrccUrlsTest` 5,
+  `StatusChangeDetectorTest` 8, `TextNormalizerTest` 10).
+- **v1.1 APK verification:** `app/build/outputs/apk/debug/app-debug.apk`
+  (2,563,149 bytes). `apksigner verify --verbose` -> `Verifies` (v2 scheme
+  true). `aapt2 dump badging`: package `ca.thibaut.irccmonitor`, versionCode 2,
+  versionName 1.1, targetSdk 36, launcher `MainActivity`, icons
+  `res/mipmap-anydpi-v26/ic_launcher.xml`; app-declared permissions remain
+  `INTERNET` + `POST_NOTIFICATIONS` (plus WorkManager's merged permissions and
+  AndroidX's internal signature permission). `aapt2 dump resources` lists
+  `mipmap/ic_launcher`, `mipmap/ic_launcher_round`, `drawable/ic_launcher_foreground`,
+  `color/flag_red`, `color/flag_white`, and `color/ic_launcher_background`.
+  Merged manifest confirms `IrccLoginActivity` has the seven `configChanges`
+  flags and `exported="false"`, with no new permissions or components.
 - **Wave 1 red:** `./gradlew testDebugUnitTest --no-daemon --max-workers=1`
   after writing the new pure-core tests and before production types existed ->
   `:app:compileDebugUnitTestKotlin FAILED`, 105 unresolved-reference errors
@@ -203,8 +272,10 @@ instrumentation tests were run.
 
 ## Next step
 
-Install `ircc-monitor-debug.apk` on an Android device, connect to IRCC manually
-(GCKey or Sign-In Partner + 2FA), turn monitoring ON, and verify the WebView
-session capture, 15-minute keep-alive checks, expiry/Reconnect behavior, and
-notification delivery on-device. Any HTML drift or Android framework issue found
-there becomes a new task with a red regression test.
+Independent review of `fix/login-flow` (`4df2c45` + docs), then squash merge to
+`main` and delivery of the v1.1 debug APK. After merge, install on an Android
+device and verify first-time Connect from `/mycic/start`/`/mycic/home` reaches
+the dashboard and saves the session, rotation/keyboard/dark-mode changes do not
+reset sign-in, the Canadian flag launcher icon renders correctly under circle/
+squircle masks, and the existing keep-alive/expiry/notification behavior still
+works on-device. Any device issue becomes a new task with a red regression test.

@@ -21,6 +21,16 @@ bypasses 2FA, CAPTCHA, or any security control.
 - The user signs in manually with GCKey or a Sign-In Partner and completes 2FA.
   There is no JavaScript interface, autofill capture, password storage,
   custom SSL handling, or login automation.
+- v1.1 login hardening: after manual sign-in, if the WebView lands on an
+  authenticated MyCIC landing page (`/mycic/start`, `/mycic/home`, or `/mycic`
+  root, with optional trailing slash; same fixed HTTPS host only), the app
+  loads the fixed `/mycic/dashboard` URL once. It never redirects from
+  terms, GCKey, SAML, login, error, expired, logout, or exit pages, and a
+  one-shot guard prevents a redirect loop if the dashboard bounces back to a
+  landing page. WebView multiple-window/pop-up support is disabled with a
+  default `WebChromeClient`, and `IrccLoginActivity` handles rotation, keyboard,
+  and dark-mode configuration changes itself so the WebView and in-progress
+  sign-in are not recreated/reset.
 - When the WebView reaches the dashboard (`onlineservices-servicesenligne.cic.gc.ca`,
   path starting `/mycic/dashboard`), the app flushes the WebView cookie jar,
   reads the dashboard cookie header, encrypts and saves it with an Android
@@ -146,8 +156,14 @@ and a package-scoped dynamic receiver registered only between `onStart` and
 `onStop`.
 
 `IrccLoginActivity` has a simple top bar (`IRCC sign-in`, `Close`) and a
-`WebView` with no URL bar. It is `exported="false"`; only `MainActivity` is the
-launcher (`exported="true"`).
+`WebView` with no URL bar. It is `exported="false"` and declares `configChanges`
+for orientation, screen size/layout, keyboard, and UI mode; only `MainActivity`
+is the launcher (`exported="true"`).
+
+The launcher icon is an adaptive vector **Canadian flag** (red side bars, white
+centre, red maple leaf) on a white background, kept inside the adaptive-icon
+safe zone; no raster assets. The white status-bar notification icon
+`ic_stat_ircc.xml` is unchanged.
 
 ## Privacy and security
 
@@ -170,8 +186,8 @@ launcher (`exported="true"`).
 - WebView: JavaScript and DOM storage enabled for the official login flow;
   cookies and third-party cookies accepted for Sign-In Partner redirects; file
   and content access disabled; mixed content `NEVER_ALLOW`; form-data saving
-  disabled; non-`https` schemes (and anything except `about:blank`) blocked;
-  no custom SSL error handling.
+  disabled; multiple-window/pop-up support disabled; non-`https` schemes (and
+  anything except `about:blank`) blocked; no SSL error handling.
 - No analytics, telemetry, ads, external server, paid service, or extra
   dependency. Only `androidx.work:work-runtime:2.10.5` and Kotlin stdlib are
   runtime dependencies; tests use JUnit 4.13.2.
@@ -210,10 +226,11 @@ wrapper (`./gradlew`), not a system Gradle.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. It is
-debug-signed with the local Android debug keystore and is **not** for
-production distribution. The final deliverable APK is an untracked artifact,
-not committed. No lint, emulator/device install, or instrumentation tests are
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+Version 1.1 (`versionCode` 2) is approximately 2.44 MiB (2,563,149 bytes on the
+last build). It is debug-signed with the local Android debug keystore and is
+**not** for production distribution. The final deliverable APK is an
+untracked artifact, not committed. No lint, emulator/device install, or instrumentation tests are
 configured or run.
 
 ## Local storage schema v2, migration and rollback

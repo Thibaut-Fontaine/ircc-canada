@@ -32,6 +32,41 @@ class IrccUrlsTest {
     }
 
     @Test
+    fun recognisesPostLoginLandingUrls() {
+        assertTrue(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/start"))
+        assertTrue(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/start/"))
+        assertTrue(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/home"))
+        assertTrue(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/home/"))
+        assertTrue(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic"))
+        assertTrue(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/"))
+        assertTrue(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/start?lang=fr"))
+    }
+
+    @Test
+    fun rejectsNonLandingUrlsForPostLoginHelper() {
+        assertFalse(IrccUrls.isPostLoginLandingUrl(IrccUrls.DASHBOARD_URL))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/dashboard/"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/termsAndConditions"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/gccf"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/gccf/"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/saml"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/login"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/signin"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/error"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/expired"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/logout"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/exit"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/startle"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/homepage"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://evil.example/mycic/start"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("http://onlineservices-servicesenligne.cic.gc.ca/mycic/start"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("https://onlineservices-servicesenligne.cic.gc.ca/mycic/dashboard/../start"))
+        assertFalse(IrccUrls.isPostLoginLandingUrl(null))
+        assertFalse(IrccUrls.isPostLoginLandingUrl(""))
+        assertFalse(IrccUrls.isPostLoginLandingUrl("   "))
+    }
+
+    @Test
     fun webViewOnlyAllowsHttpsAndAboutBlank() {
         assertTrue(IrccUrls.isAllowedWebViewUrl(IrccUrls.ACCOUNT_START_URL))
         assertTrue(IrccUrls.isAllowedWebViewUrl("https://clegc-gckey.gc.ca/j/fra/GCKey/"))
