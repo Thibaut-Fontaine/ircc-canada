@@ -4,12 +4,17 @@ Last updated: 2026-12-30
 
 ## Current state
 
-Wave 2 review fixes are in worktree branch `fix/iec-review-findings` (worktree
-`/home/thibaut/ircc-canada/.worktrees/fix-iec-review`), based on
-`feat/iec-api-monitor` commit `c6621ff` (implementation `12d027e`, docs
-`c6621ff`), with fix commit `7c6b15a`
-(`fix: harden IEC status review findings`). Not merged, not pushed; awaiting
-re-review and merge.
+Merged on `main` in commit `0fddc7c`
+(`feat: monitor IEC status via stored IRCC session`), squashed from
+`fix/iec-review-findings` (`76b34b6`, including review fixes `7c6b15a`).
+Independent Wave 2 review and re-review both returned **PASS**. Worktrees and
+branches were cleaned up. Not pushed (no remote exists).
+
+**Deliverable APK:** `/home/thibaut/ircc-canada/ircc-monitor-debug.apk`
+(2,562,457 bytes / ~2.44 MiB, debug-signed, SHA-256
+`5d403793fde781d9e7b452b0ee365209b9129ff30195758467cd228526e41da9`).
+Verified with `apksigner` (v2 scheme true) and `aapt2 dump badging`; not
+installed on a device/emulator.
 
 This replaces the superseded public-news scaffold with the **IRCC IEC profile
 status** monitor: embedded WebView manual GCKey / Sign-In Partner sign-in plus
@@ -23,10 +28,10 @@ detection/dedupe/history, notifications, and minimal three-area UI.
 |---|---|---|
 | Wave 0 | Bootstrap: rules, `.gitignore`, feasibility note, status doc | Done |
 | Wave 1 (old) | Initial public-news scaffold | Superseded |
-| Wave 1 (IEC) | Replace scaffold with IEC status monitor in `feat/iec-api-monitor` | Done in worktree (`12d027e`, docs `c6621ff`), not merged |
-| Wave 2 | Independent review in a separate worktree | Done (findings 1–3 fixed; 4–6 accepted residual) |
-| Wave 2 fixes | Fix review findings in `fix/iec-review-findings` | Done in worktree (`7c6b15a`), not merged |
-| Merge | Squash merge to `main`, cleanup branch/worktree | Next |
+| Wave 1 (IEC) | Replace scaffold with IEC status monitor in `feat/iec-api-monitor` | Done, merged via squash |
+| Wave 2 | Independent review in a separate worktree | Done (`PASS`; findings 1–3 fixed, 4–6 accepted residual) |
+| Wave 2 fixes | Fix review findings in `fix/iec-review-findings` | Done (`7c6b15a`), re-reviewed `PASS`, merged |
+| Merge | Squash merge to `main`, APK delivered, cleanup | Done (`0fddc7c`) |
 
 ## Implementation results
 
@@ -198,5 +203,8 @@ instrumentation tests were run.
 
 ## Next step
 
-Wave 2 re-review of branch `fix/iec-review-findings` (fix commit `7c6b15a`),
-then squash merge to `main` and cleanup of branch/worktree.
+Install `ircc-monitor-debug.apk` on an Android device, connect to IRCC manually
+(GCKey or Sign-In Partner + 2FA), turn monitoring ON, and verify the WebView
+session capture, 15-minute keep-alive checks, expiry/Reconnect behavior, and
+notification delivery on-device. Any HTML drift or Android framework issue found
+there becomes a new task with a red regression test.

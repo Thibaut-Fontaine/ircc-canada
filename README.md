@@ -142,7 +142,7 @@ Only three areas exist in `MainActivity`:
 
 `MainActivity` refreshes the visible state and history when a background check
 finishes, using a package-scoped app-local broadcast from `AccountCheckWorker`
-and a dynamic, non-exported receiver registered only between `onStart` and
+and a package-scoped dynamic receiver registered only between `onStart` and
 `onStop`.
 
 `IrccLoginActivity` has a simple top bar (`IRCC sign-in`, `Close`) and a
