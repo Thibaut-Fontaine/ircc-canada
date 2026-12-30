@@ -4,6 +4,39 @@ Last updated: 2026-12-30
 
 ## Current state
 
+**v1.2 — awaiting review on `fix/logo` (not merged, not pushed, not released).**
+Implementation commit `47a934b` (`fix: use owner logo for adaptive launcher
+icon`), based on `main` `3c3a898`; docs commit follows on the same branch.
+Pending independent review and squash merge by the orchestrator.
+
+**Deliverable APK (v1.2, worktree build):**
+`/home/thibaut/ircc-canada/.worktrees/fix-logo/app/build/outputs/apk/debug/app-debug.apk`
+(2,567,189 bytes / ~2.45 MiB, debug-signed, SHA-256
+`61bad22ab93e72eb317e5017685fc0401243a6264c221579f04f15400c98d8bd`),
+versionCode 3 / versionName 1.2. Verified with `apksigner` (v2 scheme true) and
+`aapt2 dump badging`; not installed on a device/emulator.
+
+v1.2 is an icon-only release plus version bump:
+
+- **Launcher icon:** replaced the v1.1 custom vector flag with the
+  owner-provided `logo.png` (250x250 RGBA PNG: red maple leaf with red side
+  bars) copied byte-for-byte to
+  `app/src/main/res/drawable-nodpi/ic_launcher_logo.png`. Adaptive foreground
+  `drawable/ic_launcher_foreground.xml` is now a 108dp `<layer-list>` with
+  20dp insets on all sides and a fill-gravity bitmap, rendering the logo at
+  68dp centered on the white `@color/ic_launcher_background`; this fills the
+  visible 72dp adaptive area with only ~2dp margin and removes the large blank
+  top/bottom bands of the old 54x27 vector flag. Old vector path data and the
+  now-unused `flag_red`/`flag_white` color tokens were removed.
+  `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` still
+  reference `@drawable/ic_launcher_foreground` + `@color/ic_launcher_background`.
+  White notification icon `ic_stat_ircc.xml` is unchanged; no wordmark/text.
+- **Version:** `versionCode = 3`, `versionName = "1.2"`.
+- **Scope:** resources, version, and docs only; no dependencies, permissions,
+  manifest, Java/Kotlin behavior, UI, parser, or session changes.
+
+### Previously merged (v1.1)
+
 **v1.1 — merged on `main`.** Merged in commit `e1ecada` (squashed from
 `fix/login-flow`, implementation `4df2c45`, docs `650b7b2`). Independent review
 returned **PASS** (55 tests, 0 failures; minor doc wording fixed post-merge).
@@ -16,7 +49,7 @@ Worktrees and branches cleaned up. Pushed to `origin`
 versionCode 2 / versionName 1.1. Verified with `apksigner` (v2 scheme true) and
 `aapt2 dump badging`; not installed on a device/emulator.
 
-v1.1 is a small hardening pass plus launcher icon update:
+v1.1 was a small hardening pass plus launcher icon update:
 
 - **URL rules (`IrccUrls.isPostLoginLandingUrl`):** pure Kotlin helper matching
   only HTTPS on exact host `onlineservices-servicesenligne.cic.gc.ca` with path
@@ -77,6 +110,7 @@ detection/dedupe/history, notifications, and minimal three-area UI.
 | Wave 2 fixes | Fix review findings in `fix/iec-review-findings` | Done (`7c6b15a`), re-reviewed `PASS`, merged |
 | Merge | Squash merge to `main`, APK delivered, cleanup | Done (`0fddc7c`) |
 | v1.1 hardening | Login WebView post-login redirect hardening, config changes, Canadian flag icon, version 1.1 in `fix/login-flow` | Reviewed `PASS`, merged (`e1ecada`), released v1.1 |
+| v1.2 logo | Owner `logo.png` adaptive launcher icon, version 1.2 in `fix/logo` | Awaiting review (`47a934b`) |
 
 ## Implementation results
 
@@ -146,6 +180,34 @@ detection/dedupe/history, notifications, and minimal three-area UI.
 
 ### TDD and checks
 
+- **v1.2 scope:** resource, version, and docs-only change; existing pure tests
+  still apply and no new TDD logic was expected (no red proof).
+- **v1.2 full check:** `./gradlew testDebugUnitTest assembleDebug --no-daemon --max-workers=1`
+  -> `BUILD SUCCESSFUL in 1m 27s` (41 tasks executed); **55 tests, 0 failures,
+  0 errors, 0 skipped** across 7 test classes (`CookieJarTest` 8,
+  `DashboardClassifierTest` 10, `EicStatusParserTest` 12, `HashingTest` 2,
+  `IrccUrlsTest` 5, `StatusChangeDetectorTest` 8, `TextNormalizerTest` 10).
+- **v1.2 APK verification:** `app/build/outputs/apk/debug/app-debug.apk`
+  (2,567,189 bytes / ~2.45 MiB, SHA-256
+  `61bad22ab93e72eb317e5017685fc0401243a6264c221579f04f15400c98d8bd`).
+  `apksigner verify --verbose` -> `Verifies` (v2 scheme true).
+  `aapt2 dump badging`: package `ca.thibaut.irccmonitor`, versionCode 3,
+  versionName 1.2, minSdk 26, targetSdk 36, launcher `MainActivity`, icon
+  `res/mipmap-anydpi-v26/ic_launcher.xml`; permissions remain `INTERNET` +
+  `POST_NOTIFICATIONS` (plus WorkManager's merged permissions and AndroidX's
+  internal signature permission). `aapt2 dump resources` lists
+  `mipmap/ic_launcher`, `mipmap/ic_launcher_round`,
+  `drawable/ic_launcher_foreground`, `drawable/ic_launcher_logo` (nodpi),
+  `drawable/ic_stat_ircc`, and `color/ic_launcher_background`; `flag_red` and
+  `flag_white` are absent. `unzip -l` confirms
+  `res/drawable-nodpi-v4/ic_launcher_logo.png` (3901 bytes) and
+  `res/drawable/ic_launcher_foreground.xml` are packaged.
+- **v1.2 visual preview:** local simulated adaptive icon under
+  `/tmp/opencode/launcher_preview.png` (not committed): 108dp white layer,
+  68dp logo (20dp inset) under a 72dp circular mask shows the red maple leaf
+  and red side bars filling the icon with only a small margin and no blank
+  top/bottom bands; 18dp inset clips the side bars more, 21dp inset is slightly
+  smaller.
 - **v1.1 red:** added `IrccUrlsTest` cases for `isPostLoginLandingUrl` first;
   `./gradlew testDebugUnitTest --tests ca.thibaut.irccmonitor.core.IrccUrlsTest --no-daemon --max-workers=1`
   -> `BUILD FAILED in 1m 12s`, `:app:compileDebugUnitTestKotlin FAILED`,
@@ -270,9 +332,9 @@ instrumentation tests were run.
 
 ## Next step
 
-Install the v1.1 APK on an Android device and verify first-time Connect from
-`/mycic/start`/`/mycic/home` reaches the dashboard and saves the session,
-rotation/keyboard/dark-mode changes do not reset sign-in, the Canadian flag
-launcher icon renders correctly under circle/squircle masks, and the existing
-keep-alive/expiry/notification behavior still works on-device. Any device issue
-becomes a new task with a red regression test.
+v1.2 awaits independent review on `fix/logo` (`47a934b`); after review and
+squash merge to `main`, install the v1.2 APK on an Android device and verify the
+owner maple-leaf launcher icon renders cleanly under circle/squircle masks with
+no blank top/bottom bands, and that the existing sign-in/keep-alive/expiry/
+notification behavior still works on-device. Any device issue becomes a new
+task with a red regression test.

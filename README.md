@@ -160,10 +160,13 @@ and a package-scoped dynamic receiver registered only between `onStart` and
 for orientation, screen size/layout, keyboard, and UI mode; only `MainActivity`
 is the launcher (`exported="true"`).
 
-The launcher icon is an adaptive vector **Canadian flag** (red side bars, white
-centre, red maple leaf) on a white background, kept inside the adaptive-icon
-safe zone; no raster assets. The white status-bar notification icon
-`ic_stat_ircc.xml` is unchanged.
+The launcher icon uses the owner-provided maple-leaf flag logo `logo.png`
+(250x250 RGBA: red maple leaf with red side bars), stored as
+`drawable-nodpi/ic_launcher_logo.png` and rendered as the adaptive-icon
+foreground on a white background. The logo is centered at 68dp inside the
+108dp foreground layer (20dp inset on all sides), so it fills the visible 72dp
+adaptive area with only a small margin and no blank top/bottom bands. The
+white status-bar notification icon `ic_stat_ircc.xml` is unchanged.
 
 ## Privacy and security
 
@@ -227,7 +230,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
-Version 1.1 (`versionCode` 2) is approximately 2.44 MiB (2,563,149 bytes on the
+Version 1.2 (`versionCode` 3) is approximately 2.45 MiB (2,567,189 bytes on the
 last build). It is debug-signed with the local Android debug keystore and is
 **not** for production distribution. The final deliverable APK is an
 untracked artifact, not committed. No lint, emulator/device install, or instrumentation tests are

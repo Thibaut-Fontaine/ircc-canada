@@ -9,7 +9,5 @@
     <color name="on_primary">#FFFFFF</color>
     <color name="white">#FFFFFF</color>
     <color name="button_ripple">#33FFFFFF</color>
-    <color name="flag_red">#FF0000</color>
-    <color name="flag_white">#FFFFFF</color>
     <color name="ic_launcher_background">#FFFFFF</color>
 </resources>
