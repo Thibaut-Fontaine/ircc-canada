@@ -4,13 +4,15 @@ Last updated: 2026-12-30
 
 ## Current state
 
-**v1.2 — awaiting review on `fix/logo` (not merged, not pushed, not released).**
-Implementation commit `47a934b` (`fix: use owner logo for adaptive launcher
-icon`), based on `main` `3c3a898`; docs commit follows on the same branch.
-Pending independent review and squash merge by the orchestrator.
+**v1.2 — merged on `main`, released, repository public.** Merged in commit
+`dc2561c` (squashed from `fix/logo`; implementation `47a934b`, docs `0eca7b0`).
+Independent review returned **PASS** (55 tests, 0 failures). Worktrees and
+branches cleaned up. Pushed to `Thibaut-Fontaine/ircc-canada`, published as
+GitHub release **v1.2**, and repository visibility set to public. Security scan
+before publication found no secrets, credentials, `.env`, or signing keystore
+in the repo, history, or APK.
 
-**Deliverable APK (v1.2, worktree build):**
-`/home/thibaut/ircc-canada/.worktrees/fix-logo/app/build/outputs/apk/debug/app-debug.apk`
+**Deliverable APK (v1.2):** `/home/thibaut/ircc-canada/ircc-monitor-debug.apk`
 (2,567,189 bytes / ~2.45 MiB, debug-signed, SHA-256
 `61bad22ab93e72eb317e5017685fc0401243a6264c221579f04f15400c98d8bd`),
 versionCode 3 / versionName 1.2. Verified with `apksigner` (v2 scheme true) and
@@ -110,7 +112,7 @@ detection/dedupe/history, notifications, and minimal three-area UI.
 | Wave 2 fixes | Fix review findings in `fix/iec-review-findings` | Done (`7c6b15a`), re-reviewed `PASS`, merged |
 | Merge | Squash merge to `main`, APK delivered, cleanup | Done (`0fddc7c`) |
 | v1.1 hardening | Login WebView post-login redirect hardening, config changes, Canadian flag icon, version 1.1 in `fix/login-flow` | Reviewed `PASS`, merged (`e1ecada`), released v1.1 |
-| v1.2 logo | Owner `logo.png` adaptive launcher icon, version 1.2 in `fix/logo` | Awaiting review (`47a934b`) |
+| v1.2 logo | Owner `logo.png` adaptive launcher icon, version 1.2 in `fix/logo` | Reviewed `PASS`, merged (`dc2561c`), released v1.2 |
 
 ## Implementation results
 
@@ -332,8 +334,7 @@ instrumentation tests were run.
 
 ## Next step
 
-v1.2 awaits independent review on `fix/logo` (`47a934b`); after review and
-squash merge to `main`, install the v1.2 APK on an Android device and verify the
+Install the v1.2 APK on an Android device and verify the
 owner maple-leaf launcher icon renders cleanly under circle/squircle masks with
 no blank top/bottom bands, and that the existing sign-in/keep-alive/expiry/
 notification behavior still works on-device. Any device issue becomes a new
