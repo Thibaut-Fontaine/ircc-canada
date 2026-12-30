@@ -1,0 +1,16 @@
+# Android / Gradle build artifacts
+.gradle/
+build/
+**/build/
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+
+# Final deliverable APK (untracked artifact, not committed)
+/ircc-monitor-debug.apk
