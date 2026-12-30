@@ -6,9 +6,9 @@ Priority: this file > global machine rules. Unclear or conflicting: stop and ask
 the owner.
 
 ## 0. Project parameters
-- Target: single-purpose native Android app (Kotlin) monitoring the IRCC IEC
-  profile status API behind the authenticated **“Votre état du profil d’EIC”**
-  section.
+- Target: single-purpose native Android app (Kotlin) monitoring the
+  authenticated IRCC dashboard endpoint that renders the
+  **“Votre état du profil d’EIC”** section.
 - Package / applicationId: `ca.thibaut.irccmonitor`
 - Install: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - Test: `./gradlew testDebugUnitTest --no-daemon --max-workers=1`
@@ -41,12 +41,15 @@ the owner.
 3. **Session storage**: after login, the app keeps the authenticated session
    tokens/cookies in app-private storage (`allowBackup=false`, no logs, no
    external transmission except to IRCC).
-4. **Fixed API, not HTML scraping**: the exact backend API endpoint, method,
-   required headers/tokens, response shape, and status field that serve the
-   “Votre état du profil d’EIC” section must be discovered and verified by the
-   developer/agent first. The app then calls that fixed endpoint directly. The
-   app must NOT parse dashboard HTML, scrape the section text, guess or discover
-   endpoints at runtime, or extract the zone from the DOM.
+4. **Verified fixed source, fixed parser**: the verified source is
+   `GET https://onlineservices-servicesenligne.cic.gc.ca/mycic/dashboard`
+   (authenticated, `text/html;charset=ISO-8859-1`). The section is
+   server-rendered; no separate JSON/XHR API serves it. The app calls this fixed
+   endpoint directly and parses only the known fixed structure
+   (`<h2>Votre état du profil d’EIC</h2>` followed by the next
+   `panel-body`; optional English heading fallback). The app must NOT do generic
+   HTML scraping, extract arbitrary account data, guess/discover endpoints at
+   runtime, or inspect markup beyond that fixed section.
 5. **Check + keep-alive**: WorkManager periodically calls the verified API
    endpoint with the stored session and the same headers/User-Agent the website
    uses. Those authenticated calls both read the current status and emulate
@@ -65,7 +68,8 @@ the owner.
    - Notification history.
 9. **Out of scope**: public-news monitoring, external server, paid service,
    analytics, ads, extra features, extra permissions, password storage, reading
-   another browser’s cookies, 2FA/CAPTCHA bypass, dashboard HTML scraping.
+   another browser’s cookies, 2FA/CAPTCHA bypass, generic dashboard scraping or
+   extracting data beyond the IEC status.
 
 ## 2. Read before acting
 1. This file, fully. 2. `docs/STATUS.md` 3. The current plan/ticket. 4. The code
@@ -134,11 +138,12 @@ bug fix starts with a red regression test.
 - Session tokens may only be sent to the verified IRCC API host over HTTPS.
 - Do not read cookies/sessions from the user’s external browser.
 - Do not bypass CAPTCHA, MFA, or any IRCC security mechanism.
-- Do not scrape authenticated dashboard HTML.
+- Only parse the verified fixed dashboard section structure; no generic HTML
+  scraping, no arbitrary account data extraction.
 - The app never claims automatic login; authentication is always manual.
 
 ## 11. Definition of Done
-- [ ] API endpoint verified and documented before app implementation.
+- [ ] Endpoint and fixed response structure verified and documented before app implementation.
 - [ ] Test written first, failed for the right reason.
 - [ ] Build and tests pass; APK verified and installable.
 - [ ] Session storage/restore and keep-alive behavior work as specified.
@@ -152,8 +157,8 @@ bug fix starts with a red regression test.
 - Ambiguous, destructive, or out-of-scope request.
 - Unverified API endpoint/response shape, or inability to verify the token/expiry
   behavior.
-- Any request to scrape HTML, bypass 2FA/CAPTCHA, read external-browser
-  sessions, or store IRCC passwords.
+- Any request to add generic HTML scraping, extract arbitrary account data,
+  bypass 2FA/CAPTCHA, read external-browser sessions, or store IRCC passwords.
 - Insufficient resources, unresolved open decision, or a flaky test without a
   ticket.
 
